@@ -18,6 +18,17 @@ test('createDefaultState liefert gültige V1-Defaults gemäß SPECS.md', () => {
   assert.equal(state.training.neutralityCents, 100);
   assert.equal(state.training.maxRetriesPerStep, 1);
   assert.equal(state.training.retryExhaustedBehavior, 'reveal');
+  assert.equal(state.training.sequenceInfinite, true);
+  assert.equal(state.training.sequenceTempoBpm, 110);
+  assert.equal(state.training.sequenceBasePenalty, 0.2);
+  assert.equal(state.training.intervalPlayback, 'sequential');
+  assert.equal(state.training.chordPlayback, 'simultaneous');
+  assert.equal(state.training.intervalDirection, 'both');
+  assert.equal(state.training.minIntervalCents, 100);
+  assert.equal(state.training.maxIntervalCents, 1200);
+  assert.deepEqual(state.training.allowedIntervalCents, []);
+  assert.equal(state.training.absoluteMinCents, null);
+  assert.equal(state.training.absoluteMaxCents, null);
   assert.equal(state.synth.separateTrainingProfiles, false);
   assert.equal(state.synth.audio.autoGainPolyphony, true);
   assert.equal(state.synth.audio.limiterEnabled, true);
@@ -91,6 +102,36 @@ test('migrateState klemmt Grenzwerte und bereinigt ungültige Enums', () => {
 
   assert.equal(migrateState({ input: { radialTarget: 'vibratoRate' } }).input.radialTarget, 'vibratoRate');
   assert.equal(migrateState({ input: { radialTarget: 'volume' } }).input.radialTarget, 'volume');
+
+  // Migration und Clamping neuer Trainings-Parameter
+  const trainingMigrated = migrateState({
+    training: {
+      absoluteMinCents: 6000,
+      absoluteMaxCents: 4800,
+      intervalDirection: 'sideways',
+      minIntervalCents: 900,
+      maxIntervalCents: 300,
+      allowedIntervalCents: [700, 300, 300, -50, 9999, 'bad'],
+      intervalPlayback: 'random',
+      chordPlayback: 'broken',
+      sequenceInfinite: false,
+      sequenceLength: 99,
+      sequenceTempoBpm: 999,
+      sequenceBasePenalty: 5,
+    },
+  });
+  assert.equal(trainingMigrated.training.absoluteMinCents, 6000);
+  assert.equal(trainingMigrated.training.absoluteMaxCents, 6000);
+  assert.equal(trainingMigrated.training.intervalDirection, 'both');
+  assert.equal(trainingMigrated.training.minIntervalCents, 900);
+  assert.equal(trainingMigrated.training.maxIntervalCents, 900);
+  assert.deepEqual(trainingMigrated.training.allowedIntervalCents, [300, 700]);
+  assert.equal(trainingMigrated.training.intervalPlayback, 'sequential');
+  assert.equal(trainingMigrated.training.chordPlayback, 'simultaneous');
+  assert.equal(trainingMigrated.training.sequenceInfinite, false);
+  assert.equal(trainingMigrated.training.sequenceLength, 8);
+  assert.equal(trainingMigrated.training.sequenceTempoBpm, 240);
+  assert.equal(trainingMigrated.training.sequenceBasePenalty, 1);
 });
 
 test('Export/Import-Envelope unterstützt Roundtrip und lehnt ungültige Daten ab', () => {

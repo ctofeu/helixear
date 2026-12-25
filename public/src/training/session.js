@@ -4,7 +4,7 @@ import {
   evaluateChordAnswer,
   evaluateNoteAnswer,
 } from '../core/scoring.js';
-import { generateTask } from './generators.js';
+import { buildScalePool, describeInterval, generateTask, pickNextSequenceTarget } from './generators.js';
 
 const TRAINING_MODES = new Set(['absolute', 'relative', 'sequence', 'interval', 'chord']);
 
@@ -18,14 +18,31 @@ export class TrainingSession {
       retryExhaustedBehavior: config.retryExhaustedBehavior ?? 'reveal',
       minOctave: config.minOctave ?? 3,
       maxOctave: config.maxOctave ?? 5,
+      absoluteMinCents: config.absoluteMinCents ?? null,
+      absoluteMaxCents: config.absoluteMaxCents ?? null,
+      intervalDirection: config.intervalDirection ?? 'both',
+      minIntervalCents: config.minIntervalCents ?? 100,
+      maxIntervalCents: config.maxIntervalCents ?? 1200,
+      allowedIntervalCents: Array.isArray(config.allowedIntervalCents) ? config.allowedIntervalCents.slice() : [],
+      intervalPlayback: config.intervalPlayback ?? 'sequential',
+      chordPlayback: config.chordPlayback ?? 'simultaneous',
+      sequenceInfinite: Boolean(config.sequenceInfinite),
       sequenceLength: config.sequenceLength ?? 4,
+      sequenceTempoBpm: config.sequenceTempoBpm ?? 110,
+      sequenceBasePenalty: config.sequenceBasePenalty ?? 0.2,
     };
+
+    this.helixRange = Number.isFinite(config.minCents) && Number.isFinite(config.maxCents)
+      ? { minCents: config.minCents, maxCents: config.maxCents }
+      : null;
+    this.overtoneNodes = Array.isArray(config.overtoneNodes) ? config.overtoneNodes.slice() : null;
 
     this.mode = 'free';
     this.division = PRESET_DIVISIONS['12-tet'];
     this.task = null;
     this.status = 'idle'; // 'idle' | 'active' | 'solved' | 'revealed'
     this.retriesUsed = 0;
+    this.stepPenalty = 0;
     this.effectiveNeutralityCents = this.config.neutralityCents;
     this.anchorCents = null;
     this.collectedChordNotes = [];
@@ -36,6 +53,37 @@ export class TrainingSession {
     this.totalScore = 0;
     this.streak = 0;
     this.history = [];
+  }
+
+  setHelixContext({ minCents = null, maxCents = null, overtoneNodes = null } = {}) {
+    this.helixRange = Number.isFinite(minCents) && Number.isFinite(maxCents)
+      ? { minCents, maxCents }
+      : null;
+    this.overtoneNodes = Array.isArray(overtoneNodes) ? overtoneNodes.slice() : null;
+  }
+
+  _poolOptions() {
+    return {
+      minCents: this.helixRange?.minCents ?? this.config.minOctave * 1200,
+      maxCents: this.helixRange?.maxCents ?? this.config.maxOctave * 1200,
+      overtoneNodes: this.overtoneNodes,
+    };
+  }
+
+  _isTaskRelative() {
+    if (!this.task) {
+      return false;
+    }
+    if (typeof this.task.isRelative === 'boolean') {
+      return this.task.isRelative;
+    }
+    if (this.mode === 'interval') {
+      return this.task.expectedVoiceCount !== 1 && (this.task.highlightedNodes?.length ?? 0) === 0;
+    }
+    if (this.mode === 'chord') {
+      return (this.task.highlightedNodes?.length ?? 0) === 0;
+    }
+    return false;
   }
 
   updateConfig(partial = {}) {
@@ -65,6 +113,7 @@ export class TrainingSession {
     this.task = null;
     this.status = 'idle';
     this.retriesUsed = 0;
+    this.stepPenalty = 0;
     this.anchorCents = null;
     this.collectedChordNotes = [];
     this.revealedNodes = [];
@@ -76,6 +125,7 @@ export class TrainingSession {
     this.task = structuredClone(task);
     this.status = 'active';
     this.retriesUsed = 0;
+    this.stepPenalty = 0;
     this.effectiveNeutralityCents = this.config.neutralityCents;
     this.anchorCents = null;
     this.collectedChordNotes = [];
@@ -92,16 +142,51 @@ export class TrainingSession {
       division: this.division,
       minOctave: this.config.minOctave,
       maxOctave: this.config.maxOctave,
+      minCents: this.helixRange?.minCents,
+      maxCents: this.helixRange?.maxCents,
+      overtoneNodes: this.overtoneNodes,
+      absoluteMinCents: this.config.absoluteMinCents,
+      absoluteMaxCents: this.config.absoluteMaxCents,
+      intervalDirection: this.config.intervalDirection,
+      minIntervalCents: this.config.minIntervalCents,
+      maxIntervalCents: this.config.maxIntervalCents,
+      allowedIntervalCents: this.config.allowedIntervalCents,
+      intervalPlayback: this.config.intervalPlayback,
+      chordPlayback: this.config.chordPlayback,
+      sequenceInfinite: this.config.sequenceInfinite,
       sequenceLength: this.config.sequenceLength,
       rng: this.rng,
     });
     this.status = 'active';
     this.retriesUsed = 0;
+    this.stepPenalty = 0;
     this.effectiveNeutralityCents = this.config.neutralityCents;
     this.anchorCents = null;
     this.collectedChordNotes = [];
     this.revealedNodes = [];
     return this.getCurrentPrompt();
+  }
+
+  requestBaseToneReplay() {
+    if (!this.task || this.status !== 'active' || this.mode !== 'sequence' || !this.task.infinite) {
+      return {
+        active: false,
+        notes: [],
+        penaltyApplied: 0,
+        totalStepPenalty: this.stepPenalty,
+        prompt: this.getCurrentPrompt(),
+      };
+    }
+
+    const penalty = Math.max(0, Number(this.config.sequenceBasePenalty) || 0);
+    this.stepPenalty += penalty;
+    return {
+      active: true,
+      notes: [this.task.referenceCents, this.task.targetCents],
+      penaltyApplied: penalty,
+      totalStepPenalty: this.stepPenalty,
+      prompt: this.getCurrentPrompt(),
+    };
   }
 
   resetAnchor() {
@@ -157,6 +242,12 @@ export class TrainingSession {
         status: this.status,
         label: '',
         detail: '',
+        infinite: false,
+        isRelative: false,
+        intervalPlayback: this.config.intervalPlayback,
+        chordPlayback: this.config.chordPlayback,
+        referenceCents: null,
+        stepPenalty: 0,
         promptNotes: [],
         highlightedNodes: [],
         revealedNodes: [],
@@ -172,8 +263,9 @@ export class TrainingSession {
     }
 
     const totalSubSteps = this.mode === 'sequence'
-      ? Math.max(1, this.task.sequenceNotes.length - 1)
+      ? (this.task.infinite ? 0 : Math.max(1, this.task.sequenceNotes.length - 1))
       : 1;
+    const isRelative = this._isTaskRelative();
 
     return {
       active: true,
@@ -181,6 +273,12 @@ export class TrainingSession {
       status: this.status,
       label: this.task.label,
       detail: this.task.detail ?? '',
+      infinite: Boolean(this.task.infinite),
+      isRelative,
+      intervalPlayback: this.task.intervalPlayback ?? (isRelative ? 'simultaneous' : 'sequential'),
+      chordPlayback: this.task.chordPlayback ?? (isRelative ? 'simultaneous' : 'arpeggio'),
+      referenceCents: this.task.referenceCents ?? null,
+      stepPenalty: this.stepPenalty,
       promptNotes: this.task.promptNotes.slice(),
       highlightedNodes: this.task.highlightedNodes.slice(),
       revealedNodes: this.revealedNodes.slice(),
@@ -223,41 +321,99 @@ export class TrainingSession {
       return [];
     }
     if (this.mode === 'interval') {
+      if (!this._isTaskRelative() && Number.isFinite(this.task.targetCents)) {
+        return [this.task.targetCents];
+      }
       const base = this.anchorCents ?? this.task.rootCents;
       return [base, base + this.task.targetDeltaCents];
     }
     if (this.mode === 'chord') {
+      if (!this._isTaskRelative() && Array.isArray(this.task.targetNotes)) {
+        return this.task.targetNotes.slice();
+      }
       const base = this.anchorCents ?? this.task.rootCents;
       return this.task.targetDeltas.map((d) => base + d);
     }
     if (this.mode === 'sequence') {
-      return [this.task.sequenceNotes[this.task.stepIndex + 1]];
+      return [this.task.targetCents ?? this.task.sequenceNotes[this.task.stepIndex + 1]];
     }
     return [this.task.targetCents];
   }
 
   _handleEvaluation(evalResult, { extra = {}, advanceSequence = false } = {}) {
+    const appliedPenalty = this.stepPenalty;
+    const adjustedScore = Math.max(-1, evalResult.score - appliedPenalty);
+    const mergedResult = {
+      ...evalResult,
+      score: adjustedScore,
+      penaltyApplied: appliedPenalty,
+    };
+
     if (evalResult.isHit) {
       this._recordResult({
-        score: evalResult.score,
+        score: adjustedScore,
         absErrorCents: evalResult.absErrorCents ?? null,
         isHit: true,
         retriesUsed: this.retriesUsed,
+        penaltyApplied: appliedPenalty,
       });
 
       if (advanceSequence && this.mode === 'sequence') {
-        const nextStepIndex = this.task.stepIndex + 1;
-        const maxSteps = this.task.sequenceNotes.length - 1;
-        if (nextStepIndex < maxSteps) {
+        const solvedDetail = this.task.detail ?? '';
+        if (this.task.infinite) {
+          const nextBase = this.task.targetCents;
+          const pool = buildScalePool(this.division, this._poolOptions());
+          const next = pickNextSequenceTarget({
+            pool,
+            baseCents: nextBase,
+            division: this.division,
+            intervalDirection: this.config.intervalDirection,
+            minIntervalCents: this.config.minIntervalCents,
+            maxIntervalCents: this.config.maxIntervalCents,
+            allowedIntervalCents: this.config.allowedIntervalCents,
+            overtoneNodes: this.overtoneNodes,
+            rng: this.rng,
+          });
+          const nextStepIndex = (this.task.stepIndex ?? 0) + 1;
           this.task.stepIndex = nextStepIndex;
-          this.task.highlightedNodes = [this.task.sequenceNotes[nextStepIndex]];
-          this.task.targetCents = this.task.sequenceNotes[nextStepIndex + 1];
-          this.task.label = `Sequenz (Schritt ${nextStepIndex + 1}/${maxSteps}): Treffer! Nächster Ton`;
+          this.task.referenceCents = nextBase;
+          this.task.targetCents = next.targetCents;
+          this.task.highlightedNodes = [nextBase];
+          this.task.promptNotes = [nextBase, next.targetCents];
+          this.task.sequenceNotes = [nextBase, next.targetCents];
+          this.task.detail = next.detail;
+          this.task.label = `Endlos-Sequenz (Schritt ${nextStepIndex + 1}): neuer Basiston leuchtet — finde den nächsten Ton`;
           this.retriesUsed = 0;
+          this.stepPenalty = 0;
           this.effectiveNeutralityCents = this.config.neutralityCents;
           return {
             outcome: 'sequence_step',
-            ...evalResult,
+            solvedDetail,
+            nextPlayNotes: [next.targetCents],
+            ...mergedResult,
+            ...extra,
+            prompt: this.getCurrentPrompt(),
+          };
+        }
+
+        const nextStepIndex = this.task.stepIndex + 1;
+        const maxSteps = this.task.sequenceNotes.length - 1;
+        if (nextStepIndex < maxSteps) {
+          const nextBase = this.task.sequenceNotes[nextStepIndex];
+          const nextTarget = this.task.sequenceNotes[nextStepIndex + 1];
+          this.task.stepIndex = nextStepIndex;
+          this.task.referenceCents = nextBase;
+          this.task.highlightedNodes = [nextBase];
+          this.task.targetCents = nextTarget;
+          this.task.detail = describeInterval(nextTarget - nextBase, this.division, { overtoneNodes: this.overtoneNodes });
+          this.task.label = `Sequenz (Schritt ${nextStepIndex + 1}/${maxSteps}): Treffer! Nächster Ton`;
+          this.retriesUsed = 0;
+          this.stepPenalty = 0;
+          this.effectiveNeutralityCents = this.config.neutralityCents;
+          return {
+            outcome: 'sequence_step',
+            solvedDetail,
+            ...mergedResult,
             ...extra,
             prompt: this.getCurrentPrompt(),
           };
@@ -268,7 +424,7 @@ export class TrainingSession {
       this.revealedNodes = this._computeRevealNodes();
       return {
         outcome: 'hit',
-        ...evalResult,
+        ...mergedResult,
         ...extra,
         prompt: this.getCurrentPrompt(),
       };
@@ -283,7 +439,7 @@ export class TrainingSession {
       return {
         outcome: 'retry',
         retriesLeft,
-        ...evalResult,
+        ...mergedResult,
         ...extra,
         prompt: this.getCurrentPrompt(),
       };
@@ -291,10 +447,11 @@ export class TrainingSession {
 
     // Retries erschöpft -> konfiguriertes Verhalten anwenden
     this._recordResult({
-      score: evalResult.score,
+      score: adjustedScore,
       absErrorCents: evalResult.absErrorCents ?? null,
       isHit: false,
       retriesUsed: this.retriesUsed,
+      penaltyApplied: appliedPenalty,
       behavior: this.config.retryExhaustedBehavior,
     });
 
@@ -305,7 +462,7 @@ export class TrainingSession {
       this.retriesUsed = 0;
       return {
         outcome: 'repeat',
-        ...evalResult,
+        ...mergedResult,
         ...extra,
         prompt: this.getCurrentPrompt(),
       };
@@ -317,7 +474,7 @@ export class TrainingSession {
       return {
         outcome: 'adaptive',
         newNeutralityCents: this.effectiveNeutralityCents,
-        ...evalResult,
+        ...mergedResult,
         ...extra,
         prompt: this.getCurrentPrompt(),
       };
@@ -328,7 +485,7 @@ export class TrainingSession {
     this.revealedNodes = this._computeRevealNodes();
     return {
       outcome: 'revealed',
-      ...evalResult,
+      ...mergedResult,
       ...extra,
       prompt: this.getCurrentPrompt(),
     };
@@ -340,6 +497,16 @@ export class TrainingSession {
     }
 
     if (this.mode === 'interval') {
+      if (!this._isTaskRelative()) {
+        const evalResult = evaluateNoteAnswer({
+          actualCents,
+          targetCents: this.task.targetCents,
+          neutralityCents: this.effectiveNeutralityCents,
+          octaveEquivalent: this.config.octaveEquivalent,
+        });
+        return this._handleEvaluation(evalResult);
+      }
+
       if (this.anchorCents === null) {
         this.anchorCents = actualCents;
         return {
@@ -348,26 +515,29 @@ export class TrainingSession {
           prompt: this.getCurrentPrompt(),
         };
       }
-      const actualDelta = actualCents - this.anchorCents;
+      const rawDelta = actualCents - this.anchorCents;
+      const isSimultaneous = this.task.intervalPlayback === 'simultaneous';
       const evalResult = evaluateNoteAnswer({
-        actualCents: actualDelta,
-        targetCents: this.task.targetDeltaCents,
+        actualCents: isSimultaneous ? Math.abs(rawDelta) : rawDelta,
+        targetCents: isSimultaneous ? Math.abs(this.task.targetDeltaCents) : this.task.targetDeltaCents,
         neutralityCents: this.effectiveNeutralityCents,
         octaveEquivalent: this.config.octaveEquivalent,
       });
-      return this._handleEvaluation(evalResult, { extra: { actualDelta, targetDelta: this.task.targetDeltaCents } });
+      return this._handleEvaluation(evalResult, { extra: { actualDelta: rawDelta, targetDelta: this.task.targetDeltaCents } });
     }
 
     if (this.mode === 'chord') {
-      if (this.collectedChordNotes.length === 0) {
+      const isRelative = this._isTaskRelative();
+      const needed = isRelative ? this.task.targetDeltas.length : this.task.targetNotes.length;
+      if (isRelative && this.collectedChordNotes.length === 0) {
         this.anchorCents = actualCents;
       }
       this.collectedChordNotes.push(actualCents);
-      if (this.collectedChordNotes.length < this.task.targetDeltas.length) {
+      if (this.collectedChordNotes.length < needed) {
         return {
           outcome: 'collecting',
           collectedCount: this.collectedChordNotes.length,
-          expectedVoiceCount: this.task.targetDeltas.length,
+          expectedVoiceCount: needed,
           prompt: this.getCurrentPrompt(),
         };
       }
@@ -397,11 +567,20 @@ export class TrainingSession {
     }
 
     if (this.mode === 'interval') {
+      if (!this._isTaskRelative()) {
+        return this.submitNote(actuals[0]);
+      }
       if (actuals.length < 2) {
         return this.submitNote(actuals[0]);
       }
+      const isSimultaneous = this.task.intervalPlayback === 'simultaneous';
       let actualDelta;
-      if (preserveOrder) {
+      if (isSimultaneous) {
+        const lo = Math.min(actuals[0], actuals[1]);
+        const hi = Math.max(actuals[0], actuals[1]);
+        actualDelta = hi - lo;
+        this.anchorCents = lo;
+      } else if (preserveOrder) {
         actualDelta = actuals[1] - actuals[0];
         this.anchorCents = actuals[0];
       } else {
@@ -411,8 +590,8 @@ export class TrainingSession {
         this.anchorCents = this.task.targetDeltaCents >= 0 ? lo : hi;
       }
       const evalResult = evaluateNoteAnswer({
-        actualCents: actualDelta,
-        targetCents: this.task.targetDeltaCents,
+        actualCents: isSimultaneous ? Math.abs(actualDelta) : actualDelta,
+        targetCents: isSimultaneous ? Math.abs(this.task.targetDeltaCents) : this.task.targetDeltaCents,
         neutralityCents: this.effectiveNeutralityCents,
         octaveEquivalent: this.config.octaveEquivalent,
       });
@@ -420,6 +599,22 @@ export class TrainingSession {
     }
 
     if (this.mode === 'chord') {
+      if (!this._isTaskRelative() && Array.isArray(this.task.targetNotes)) {
+        const evalResult = evaluateChordAnswer({
+          actualCentsList: actuals,
+          targetCentsList: this.task.targetNotes,
+          neutralityCents: this.effectiveNeutralityCents,
+          octaveEquivalent: this.config.octaveEquivalent,
+        });
+        const avgErr = evalResult.matches.length > 0
+          ? evalResult.matches.reduce((sum, m) => sum + m.absErrorCents, 0) / evalResult.matches.length
+          : null;
+        return this._handleEvaluation(
+          { ...evalResult, absErrorCents: avgErr },
+          { extra: { actualNotes: actuals.slice(), targetNotes: this.task.targetNotes.slice() } },
+        );
+      }
+
       const base = Math.min(...actuals);
       const actualDeltas = actuals.map((c) => c - base);
       this.anchorCents = base;

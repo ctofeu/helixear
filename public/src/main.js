@@ -222,6 +222,7 @@ function initApp() {
   let isApplyingRemoteState = false;
   let glideTimer = null;
   let chordCommitTimer = null;
+  let sequenceNextTimer = null;
   let saveTimer = null;
   let lastFeedback = { text: '', tone: 'neutral' };
   const heldPointers = new Set();
@@ -300,6 +301,21 @@ function initApp() {
     }
   }
 
+  function clearSequenceNextTimer() {
+    if (sequenceNextTimer !== null) {
+      clearTimeout(sequenceNextTimer);
+      sequenceNextTimer = null;
+    }
+  }
+
+  function syncSessionHelixContext() {
+    session.setHelixContext({
+      minCents: state.tuning.minCents,
+      maxCents: state.tuning.maxCents,
+      overtoneNodes: getActiveOvertoneNodes(state),
+    });
+  }
+
   function syncScopeOptions() {
     const prompt = session.getCurrentPrompt();
     const showSolvedTarget = prompt.active && (prompt.status === 'solved' || prompt.status === 'revealed') && prompt.revealedNodes.length > 0;
@@ -338,15 +354,45 @@ function initApp() {
     syncScopeOptions();
   }
 
+  function playSequenceNotes(notes) {
+    const stepSec = 60 / Math.max(40, Math.min(240, Number(state.training.sequenceTempoBpm) || 110));
+    const durationSec = Math.min(0.65, stepSec * 0.82);
+    void engine.ensureReady().then(() => {
+      markAudioActiveButton();
+      notes.forEach((cents, idx) => {
+        engine.playTimedNote(cents, {
+          durationSec,
+          delaySec: idx * stepSec,
+          role: 'prompt',
+          radialNorm: 0.5,
+        });
+      });
+      scheduleTelemetryLoop();
+    }).catch((err) => {
+      console.error('Sequenz konnte nicht abgespielt werden:', err);
+    });
+  }
+
   function playCurrentPrompt() {
     const prompt = session.getCurrentPrompt();
     if (!prompt.active || prompt.promptNotes.length === 0) {
       return;
     }
 
+    if (prompt.mode === 'sequence') {
+      const notes = prompt.infinite && Number.isFinite(prompt.targetCents)
+        ? [prompt.targetCents]
+        : prompt.promptNotes;
+      playSequenceNotes(notes);
+      return;
+    }
+
+    const playSimultaneously = (prompt.mode === 'chord' && prompt.chordPlayback === 'simultaneous')
+      || (prompt.mode === 'interval' && prompt.intervalPlayback === 'simultaneous');
+
     void engine.ensureReady().then(() => {
       markAudioActiveButton();
-      if (prompt.mode === 'chord') {
+      if (playSimultaneously) {
         engine.playTimedChord(prompt.promptNotes, {
           durationSec: 0.95,
           role: 'prompt',
@@ -368,10 +414,26 @@ function initApp() {
     });
   }
 
+  function playBaseToneWithPenalty() {
+    const res = session.requestBaseToneReplay();
+    if (!res.active) {
+      return;
+    }
+    const penaltyStr = res.penaltyApplied > 0 ? ` (−${res.penaltyApplied.toFixed(2)} Punkt)` : '';
+    lastFeedback = {
+      text: `Basiston + Zielton abgespielt${penaltyStr} — jetzt den Zielton spielen.`,
+      tone: 'info',
+    };
+    applyTrainingVisuals();
+    playSequenceNotes(res.notes);
+  }
+
   function formatTrainingOutcome(result) {
     const scoreStr = Number.isFinite(result.score) ? `${result.score >= 0 ? '+' : ''}${result.score.toFixed(2)}` : '';
     const errStr = Number.isFinite(result.absErrorCents) ? ` (Δ ${result.absErrorCents.toFixed(1)}¢)` : '';
+    const penaltyStr = result.penaltyApplied > 0 ? ` [Strafe −${result.penaltyApplied.toFixed(2)}]` : '';
     const detail = result.prompt?.detail ? ` — ${result.prompt.detail}` : '';
+    const solvedDetail = result.solvedDetail ? ` — ${result.solvedDetail}` : '';
 
     switch (result.outcome) {
       case 'anchor':
@@ -383,32 +445,32 @@ function initApp() {
         };
       case 'sequence_step':
         return {
-          text: `Treffer! Score ${scoreStr}${errStr} — weiter mit dem nächsten Ton.`,
+          text: `Treffer! Score ${scoreStr}${errStr}${penaltyStr}${solvedDetail} — weiter mit dem nächsten Ton.`,
           tone: 'hit',
         };
       case 'hit':
         return {
-          text: `Gelöst! Score ${scoreStr}${errStr}${detail}`,
+          text: `Gelöst! Score ${scoreStr}${errStr}${penaltyStr}${detail}`,
           tone: 'hit',
         };
       case 'retry':
         return {
-          text: `Knapp daneben (${scoreStr}${errStr}) — noch ${result.retriesLeft + 1} Versuch(e).`,
+          text: `Knapp daneben (${scoreStr}${errStr}${penaltyStr}) — noch ${result.retriesLeft + 1} Versuch(e).`,
           tone: 'retry',
         };
       case 'revealed':
         return {
-          text: `Lösung angezeigt (grüne Ringe). Score ${scoreStr}${errStr}${detail}`,
+          text: `Lösung angezeigt (grüne Ringe). Score ${scoreStr}${errStr}${penaltyStr}${detail}`,
           tone: 'miss',
         };
       case 'repeat':
         return {
-          text: `Wiederholung (${scoreStr}${errStr}) — versuche es noch einmal.`,
+          text: `Wiederholung (${scoreStr}${errStr}${penaltyStr}) — versuche es noch einmal.`,
           tone: 'retry',
         };
       case 'adaptive':
         return {
-          text: `Adaptiv (${scoreStr}${errStr}) — Toleranz erhöht auf ${result.newNeutralityCents}¢.`,
+          text: `Adaptiv (${scoreStr}${errStr}${penaltyStr}) — Toleranz erhöht auf ${result.newNeutralityCents}¢.`,
           tone: 'retry',
         };
       default:
@@ -426,6 +488,15 @@ function initApp() {
     applyTrainingVisuals();
     dataModal?.syncFromState(state);
 
+    if (result.outcome === 'sequence_step' && Array.isArray(result.nextPlayNotes) && result.nextPlayNotes.length > 0) {
+      clearSequenceNextTimer();
+      const delayMs = Math.round(60000 / Math.max(40, Math.min(240, Number(state.training.sequenceTempoBpm) || 110)));
+      sequenceNextTimer = setTimeout(() => {
+        sequenceNextTimer = null;
+        playSequenceNotes(result.nextPlayNotes);
+      }, delayMs);
+    }
+
     if (result.outcome === 'hit' || result.outcome === 'revealed' || result.outcome === 'repeat' || result.outcome === 'adaptive') {
       syncAll({ broadcast: true, persist: true });
     }
@@ -433,10 +504,13 @@ function initApp() {
 
   function startTrainingMode(mode, { playPrompt = true } = {}) {
     clearChordCommitTimer();
+    clearSequenceNextTimer();
     heldTrainingVoices.clear();
     lastFeedback = { text: '', tone: 'neutral' };
+    syncSessionHelixContext();
     session.updateConfig(state.training);
     session.start(mode, getActiveDivision(state));
+    trainingPanel?.syncHelixOptions(state, getActiveDivision(state), getActiveOvertoneNodes(state));
     applyTrainingVisuals();
     syncAll({ broadcast: true, persist: true });
     if (playPrompt && mode !== 'free') {
@@ -676,6 +750,8 @@ function initApp() {
     engine.syncState(state);
     spiral?.setState(state, getActiveDivision(state));
     syncSpiralControlsFromState();
+    syncSessionHelixContext();
+    trainingPanel?.syncHelixOptions(state, getActiveDivision(state), getActiveOvertoneNodes(state));
     syncScopeOptions();
     renderHeaderPills(state, syncChannel.transport, windowRole);
     renderTelemetry();
@@ -690,9 +766,11 @@ function initApp() {
   }
 
   function applyFullState(nextState, { broadcast = true, immediatePersist = true } = {}) {
+    clearSequenceNextTimer();
     state = migrateState(nextState);
     dspPanel?.syncFromState(state);
     trainingPanel?.syncFromState(state);
+    syncSessionHelixContext();
     session.updateConfig(state.training);
     session.hydrateHistory(state.results);
     if (!windowRole.isPopout) {
@@ -717,16 +795,27 @@ function initApp() {
   if (spiralScreenEl) {
     trainingPanel = new TrainingPanel(spiralScreenEl, state, {
       onModeChange: (mode) => startTrainingMode(mode, { playPrompt: true }),
-      onConfigChange: () => {
+      onConfigChange: (_nextState, { regenerate = false } = {}) => {
+        syncSessionHelixContext();
         session.updateConfig(state.training);
+        if (regenerate && state.training.mode !== 'free') {
+          clearChordCommitTimer();
+          clearSequenceNextTimer();
+          heldTrainingVoices.clear();
+          lastFeedback = { text: '', tone: 'neutral' };
+          session.nextTask(getActiveDivision(state));
+        }
         applyTrainingVisuals();
         syncAll({ broadcast: true, persist: true });
       },
       onReplay: () => playCurrentPrompt(),
+      onReplayBase: () => playBaseToneWithPenalty(),
       onNext: () => {
         clearChordCommitTimer();
+        clearSequenceNextTimer();
         heldTrainingVoices.clear();
         lastFeedback = { text: '', tone: 'neutral' };
+        syncSessionHelixContext();
         session.nextTask(getActiveDivision(state));
         applyTrainingVisuals();
         playCurrentPrompt();
@@ -760,6 +849,7 @@ function initApp() {
         }
         state.tuning.customDivisions = list;
         state.tuning.divisionId = division.id;
+        syncSessionHelixContext();
         if (state.training.mode !== 'free') {
           session.nextTask(getActiveDivision(state));
           applyTrainingVisuals();
@@ -768,6 +858,7 @@ function initApp() {
       },
       onActivateDivision: (divisionId) => {
         state.tuning.divisionId = divisionId;
+        syncSessionHelixContext();
         if (state.training.mode !== 'free') {
           session.nextTask(getActiveDivision(state));
           applyTrainingVisuals();
@@ -778,6 +869,7 @@ function initApp() {
         state.tuning.customDivisions = (state.tuning.customDivisions ?? []).filter((d) => d.id !== divisionId);
         if (state.tuning.divisionId === divisionId) {
           state.tuning.divisionId = '12-tet';
+          syncSessionHelixContext();
           if (state.training.mode !== 'free') {
             session.nextTask(getActiveDivision(state));
             applyTrainingVisuals();
@@ -853,6 +945,8 @@ function initApp() {
   window.addEventListener('hashchange', tryImportFromHash);
   tryImportFromHash();
 
+  syncSessionHelixContext();
+  trainingPanel?.syncHelixOptions(state, getActiveDivision(state), getActiveOvertoneNodes(state));
   if (state.training.mode !== 'free') {
     session.start(state.training.mode, getActiveDivision(state));
   }
@@ -925,7 +1019,12 @@ function initApp() {
       return;
     }
 
-    if (prompt.mode === 'absolute' || prompt.mode === 'relative' || prompt.mode === 'sequence') {
+    if (
+      prompt.mode === 'absolute'
+      || prompt.mode === 'relative'
+      || prompt.mode === 'sequence'
+      || (prompt.mode === 'interval' && !prompt.isRelative)
+    ) {
       handleTrainingResult(session.submitNote(ev.outputCents));
       return;
     }
@@ -1023,6 +1122,7 @@ function initApp() {
 
   function stopEverything({ broadcast = true } = {}) {
     clearChordCommitTimer();
+    clearSequenceNextTimer();
     heldTrainingVoices.clear();
     if (glideTimer !== null) {
       clearTimeout(glideTimer);
@@ -1092,6 +1192,7 @@ function initApp() {
     if (state.tuning.divisionId === OVERTONE_DIVISION_ID) {
       syncOvertoneRangeToState(state);
     }
+    syncSessionHelixContext();
     if (state.training.mode !== 'free') {
       session.nextTask(getActiveDivision(state));
       lastFeedback = { text: '', tone: 'neutral' };

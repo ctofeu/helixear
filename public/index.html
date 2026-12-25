@@ -64,8 +64,8 @@
               <option value="absolute">Absolutes Gehör</option>
               <option value="relative">Relatives Gehör</option>
               <option value="sequence">Sequenzen</option>
-              <option value="interval">Intervalle (Relativ-Klick)</option>
-              <option value="chord">Akkorde (Relativ-Klick)</option>
+              <option value="interval">Intervalle</option>
+              <option value="chord">Akkorde</option>
             </select>
           </label>
         </header>
@@ -74,6 +74,7 @@
             <div class="training-top-row">
               <div class="control-row">
                 <button type="button" class="btn btn-primary btn-compact" id="btn-training-replay">Vorgabe abspielen</button>
+                <button type="button" class="btn btn-compact" id="btn-training-replay-base" hidden>Basiston + Ziel</button>
                 <button type="button" class="btn btn-compact" id="btn-training-next">Nächste Aufgabe</button>
                 <button type="button" class="btn btn-compact" id="btn-training-anchor-reset" hidden>Anker löschen</button>
                 <button type="button" class="btn btn-compact" id="btn-training-stats-reset">Statistik reset</button>
@@ -102,6 +103,80 @@
                   <option value="adaptive">Adaptiv</option>
                 </select>
               </label>
+            </div>
+
+            <div class="training-mode-config" id="training-mode-config" hidden>
+              <div class="training-config-row" id="cfg-absolute-wrap" hidden>
+                <label class="field">
+                  <span>Bereich von</span>
+                  <select id="ctrl-abs-min"></select>
+                </label>
+                <label class="field">
+                  <span>Bereich bis</span>
+                  <select id="ctrl-abs-max"></select>
+                </label>
+              </div>
+
+              <div class="training-config-row" id="cfg-interval-playback-wrap" hidden>
+                <label class="field">
+                  <span>Wiedergabe</span>
+                  <select id="ctrl-interval-playback">
+                    <option value="sequential" selected>Nacheinander (geordnet)</option>
+                    <option value="simultaneous">Gleichzeitig (relativ)</option>
+                  </select>
+                </label>
+              </div>
+
+              <div class="training-config-row" id="cfg-chord-playback-wrap" hidden>
+                <label class="field">
+                  <span>Wiedergabe</span>
+                  <select id="ctrl-chord-playback">
+                    <option value="simultaneous" selected>Gleichzeitig (relativ)</option>
+                    <option value="arpeggio">Nacheinander (geordnet)</option>
+                  </select>
+                </label>
+              </div>
+
+              <div class="training-filter-group" id="cfg-interval-filter-wrap" hidden>
+                <div class="training-config-row">
+                  <label class="field">
+                    <span>Richtung</span>
+                    <select id="ctrl-interval-direction">
+                      <option value="both" selected>Beide</option>
+                      <option value="up">Aufwärts</option>
+                      <option value="down">Abwärts</option>
+                    </select>
+                  </label>
+                  <label class="field">
+                    <span>Min (¢)</span>
+                    <input id="ctrl-min-interval" type="number" min="0" max="2400" step="50" value="100" />
+                  </label>
+                  <label class="field">
+                    <span>Max (¢)</span>
+                    <input id="ctrl-max-interval" type="number" min="0" max="3600" step="50" value="1200" />
+                  </label>
+                </div>
+                <div class="interval-chips" id="ctrl-interval-chips" aria-label="Erlaubte Intervalle"></div>
+              </div>
+
+              <div class="training-config-row" id="cfg-sequence-wrap" hidden>
+                <label class="toggle">
+                  <input id="ctrl-seq-infinite" type="checkbox" checked />
+                  <span>Endlos-Sequenz</span>
+                </label>
+                <label class="field" id="cfg-seq-length-wrap" hidden>
+                  <span>Länge</span>
+                  <input id="ctrl-seq-length" type="number" min="2" max="8" step="1" value="4" />
+                </label>
+                <label class="field field-compact">
+                  <span>Tempo: <strong id="val-seq-tempo">110 BPM</strong></span>
+                  <input id="ctrl-seq-tempo" type="range" min="40" max="240" step="5" value="110" />
+                </label>
+                <label class="field field-compact" id="cfg-seq-penalty-wrap">
+                  <span>Basiston-Strafe: <strong id="val-seq-penalty">−0.20</strong></span>
+                  <input id="ctrl-seq-penalty" type="range" min="0" max="100" step="5" value="20" />
+                </label>
+              </div>
             </div>
 
             <div class="training-feedback" id="training-feedback" data-tone="neutral" aria-live="polite"></div>

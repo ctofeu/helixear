@@ -659,6 +659,33 @@ body {
   justify-content: flex-start;
 }
 
+.training-mode-config {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding-top: 0.45rem;
+  border-top: 1px solid rgba(78, 205, 196, 0.18);
+}
+
+.training-filter-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.interval-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+
+.chip-btn {
+  padding: 0.2rem 0.5rem;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  border-radius: 999px;
+}
+
 .training-stats {
   display: flex;
   flex-wrap: wrap;

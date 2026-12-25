@@ -8,6 +8,9 @@ const LAYOUT_MODES = new Set(['split', 'tabs', 'popout']);
 const ACTIVE_TABS = new Set(['spiral', 'dsp']);
 const TRAINING_MODES = new Set(['free', 'absolute', 'relative', 'sequence', 'interval', 'chord']);
 const RETRY_BEHAVIORS = new Set(['reveal', 'repeat', 'adaptive']);
+const INTERVAL_DIRECTIONS = new Set(['both', 'up', 'down']);
+const INTERVAL_PLAYBACKS = new Set(['sequential', 'simultaneous']);
+const CHORD_PLAYBACKS = new Set(['simultaneous', 'arpeggio']);
 const RADIAL_TARGETS = new Set(['filterCutoff', 'harmonics', 'vibrato', 'vibratoRate', 'volume']);
 const RANGE_UNITS = new Set(['note', 'hz']);
 const WAVEFORMS = new Set(['sine', 'triangle', 'sawtooth', 'square']);
@@ -100,6 +103,18 @@ export function createDefaultState() {
       retryExhaustedBehavior: 'reveal',
       minOctave: 3,
       maxOctave: 5,
+      absoluteMinCents: null,
+      absoluteMaxCents: null,
+      intervalDirection: 'both',
+      minIntervalCents: 100,
+      maxIntervalCents: 1200,
+      allowedIntervalCents: [],
+      intervalPlayback: 'sequential',
+      chordPlayback: 'simultaneous',
+      sequenceInfinite: true,
+      sequenceLength: 4,
+      sequenceTempoBpm: 110,
+      sequenceBasePenalty: 0.2,
     },
     results: [],
   };
@@ -185,6 +200,30 @@ export function migrateState(raw) {
   const minOctave = Math.round(clamp(training.minOctave, 1, 7, defaults.training.minOctave));
   const maxOctave = Math.round(clamp(training.maxOctave, minOctave, 7, Math.max(minOctave, defaults.training.maxOctave)));
 
+  const parseOptionalCents = (val) => {
+    if (val === null || val === undefined || val === '') {
+      return null;
+    }
+    const num = Number(val);
+    return Number.isFinite(num) ? Math.min(9600, Math.max(1200, num)) : null;
+  };
+  const absoluteMinCents = parseOptionalCents(training.absoluteMinCents);
+  const rawAbsoluteMaxCents = parseOptionalCents(training.absoluteMaxCents);
+  const absoluteMaxCents = (absoluteMinCents !== null && rawAbsoluteMaxCents !== null)
+    ? Math.max(absoluteMinCents, rawAbsoluteMaxCents)
+    : rawAbsoluteMaxCents;
+
+  const minIntervalCents = Math.round(clamp(training.minIntervalCents, 0, 2400, defaults.training.minIntervalCents));
+  const maxIntervalCents = Math.round(clamp(training.maxIntervalCents, minIntervalCents, 3600, Math.max(minIntervalCents, defaults.training.maxIntervalCents)));
+  const allowedIntervalCents = Array.isArray(training.allowedIntervalCents)
+    ? [...new Set(
+      training.allowedIntervalCents
+        .map((v) => Number(v))
+        .filter((v) => Number.isFinite(v) && v >= 0 && v <= 3600)
+        .map((v) => Math.round(v)),
+    )].sort((a, b) => a - b)
+    : [];
+
   const latencyChoices = new Set(['interactive', 'balanced', 'playback']);
 
   const minCents = clamp(tuning.minCents, 1200, 8400, defaults.tuning.minCents);
@@ -260,6 +299,20 @@ export function migrateState(raw) {
       ),
       minOctave,
       maxOctave,
+      absoluteMinCents,
+      absoluteMaxCents,
+      intervalDirection: pickEnum(training.intervalDirection, INTERVAL_DIRECTIONS, defaults.training.intervalDirection),
+      minIntervalCents,
+      maxIntervalCents,
+      allowedIntervalCents,
+      intervalPlayback: pickEnum(training.intervalPlayback, INTERVAL_PLAYBACKS, defaults.training.intervalPlayback),
+      chordPlayback: pickEnum(training.chordPlayback, CHORD_PLAYBACKS, defaults.training.chordPlayback),
+      sequenceInfinite: typeof training.sequenceInfinite === 'boolean'
+        ? training.sequenceInfinite
+        : defaults.training.sequenceInfinite,
+      sequenceLength: Math.round(clamp(training.sequenceLength, 2, 8, defaults.training.sequenceLength)),
+      sequenceTempoBpm: Math.round(clamp(training.sequenceTempoBpm, 40, 240, defaults.training.sequenceTempoBpm)),
+      sequenceBasePenalty: clamp(training.sequenceBasePenalty, 0, 1, defaults.training.sequenceBasePenalty),
     },
     results: Array.isArray(raw.results) ? raw.results.slice(0, 1000) : [],
   };
