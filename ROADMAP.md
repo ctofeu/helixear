@@ -11,7 +11,7 @@
   - Seiteneffektfreier Domänen-Kern unter `public/src/core/`: `tuning.js`, `scoring.js`, `state.js`
   - Minimales App-Shell-Gerüst unter `public/` (`index.html`, `styles/main.css`, `src/main.js`)
   - Unit-Tests mit `node:test` unter `tests/`
-- [ ] **Schritt 2 — Polyphone Web-Audio-Synth- & DSP-Engine**
+- [x] **Schritt 2 — Polyphone Web-Audio-Synth- & DSP-Engine**
   - Stimmenverwaltung (Oszillator `sine`/`triangle`/`sawtooth`/`square`, Sub-Oszillator, optionaler 2. Oszillator mit Cent-Detune)
   - ADSR-Hüllkurve, Filter (`lowpass`/`bandpass`/`highpass`, Cutoff & Q), Glide/Portamento
   - Tuning-Referenz (`A4 = 440 Hz` + Micro-Offset), Auto-Gain (`1 / sqrt(activeVoices)`), Limiter

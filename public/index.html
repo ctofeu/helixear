@@ -41,13 +41,68 @@
       <section class="panel" id="dsp-screen" aria-labelledby="dsp-title">
         <header class="panel-header">
           <h2 id="dsp-title">Sound / DSP-Screen</h2>
-          <span class="panel-tag">Schritte 2 &amp; 4</span>
+          <span class="panel-tag">Schritt 2 aktiv · UI-Ausbau in Schritt 4</span>
         </header>
-        <div class="panel-body placeholder">
-          <p>
-            Hier folgen die Web-Audio-DSP-Parameter (Oszillatoren, ADSR, Filter,
-            Glide, Tuning-Referenz) sowie die Echtzeit-Frequenzkurve.
-          </p>
+        <div class="panel-body">
+          <div class="audio-test-panel" aria-label="Audio-Engine Test (Schritt 2)">
+            <h3>Audio-Engine Test (Schritt 2)</h3>
+            <div class="control-row">
+              <button type="button" class="btn btn-primary" id="btn-audio-enable">
+                Audio aktivieren
+              </button>
+              <button type="button" class="btn" id="btn-hold-a4">
+                A4 halten
+              </button>
+              <button type="button" class="btn" id="btn-play-chord">
+                C-Dur-Akkord
+              </button>
+              <button type="button" class="btn" id="btn-glide-test">
+                Glide C4 → G4
+              </button>
+              <button type="button" class="btn btn-danger" id="btn-stop-all">
+                Stop All
+              </button>
+            </div>
+
+            <div class="quick-controls">
+              <label class="field">
+                <span>Wellenform</span>
+                <select id="ctrl-waveform">
+                  <option value="sine">sine</option>
+                  <option value="triangle" selected>triangle</option>
+                  <option value="sawtooth">sawtooth</option>
+                  <option value="square">square</option>
+                </select>
+              </label>
+
+              <label class="field field-grow">
+                <span>Radial-Modulation: <strong id="radial-value">50 %</strong></span>
+                <input id="ctrl-radial" type="range" min="0" max="100" value="50" />
+              </label>
+            </div>
+
+            <div class="toggle-row">
+              <label class="toggle">
+                <input id="ctrl-autogain" type="checkbox" checked />
+                <span>Auto-Gain</span>
+              </label>
+              <label class="toggle">
+                <input id="ctrl-limiter" type="checkbox" checked />
+                <span>Limiter</span>
+              </label>
+              <label class="toggle">
+                <input id="ctrl-osc2" type="checkbox" />
+                <span>2. Oszillator</span>
+              </label>
+              <label class="toggle">
+                <input id="ctrl-separate-profiles" type="checkbox" />
+                <span>Getrenntes Vorgabe-Profil</span>
+              </label>
+            </div>
+
+            <dl class="summary-grid telemetry-grid" id="audio-telemetry" aria-live="off"></dl>
+          </div>
+
           <dl class="summary-grid" id="state-summary"></dl>
         </div>
       </section>
