@@ -142,3 +142,56 @@ test('SynthEngine spielt Samples mit korrekter playbackRate und fällt ohne Buff
   engine.stopAll();
   await engine.destroy();
 });
+
+test('strings-c4.wav besitzt nahtlose Loop-Übergänge und previewRawSample spielt das Original direkt ab', async () => {
+  const buf = await readFile(path.join(samplesDir, 'strings-c4.wav'));
+  const sampleRate = buf.readUInt32LE(24);
+  const loopStartIdx = Math.round(0.35 * sampleRate);
+  const loopEndIdx = Math.round(1.75 * sampleRate);
+
+  const readSample = (idx) => buf.readInt16LE(44 + idx * 2) / 32767;
+  const seamDiff = Math.abs(readSample(loopEndIdx - 1) - readSample(loopStartIdx));
+  assert.ok(seamDiff < 0.08, `Harter Sprung am Loop-Punkt (diff=${seamDiff.toFixed(4)})`);
+
+  // Sauberer RMS im Sustain-Bereich
+  let sumSq = 0;
+  let count = 0;
+  for (let i = loopStartIdx; i < loopEndIdx; i += 1) {
+    const s = readSample(i);
+    sumSq += s * s;
+    count += 1;
+  }
+  const rms = Math.sqrt(sumSq / count);
+  assert.ok(rms > 0.12 && rms < 0.55, `Unerwarteter RMS=${rms.toFixed(3)}`);
+
+  // previewRawSample spielt unverändert (loop=false, playbackRate=1) und stopAll stoppt sie sauber
+  const createdSources = [];
+  let stopped = false;
+  const state = createDefaultState();
+  const fakeBank = new SampleBank({
+    fetchFn: async () => ({ ok: true, arrayBuffer: async () => new ArrayBuffer(16) }),
+  });
+  const engine = new SynthEngine(state, {
+    createAudioContext: () => {
+      const ctx = createSampleMockCtx(createdSources);
+      const origCreate = ctx.createBufferSource;
+      ctx.createBufferSource = () => {
+        const s = origCreate();
+        s.stop = () => { stopped = true; };
+        return s;
+      };
+      return ctx;
+    },
+    sampleBank: fakeBank,
+  });
+
+  const entry = await engine.previewRawSample('strings');
+  assert.equal(entry.id, 'strings');
+  assert.equal(createdSources.length, 1);
+  assert.equal(createdSources[0].loop, false);
+  assert.equal(createdSources[0].playbackRate.value, 1);
+
+  engine.stopAll();
+  assert.equal(stopped, true);
+  await engine.destroy();
+});

@@ -52,6 +52,7 @@ export class SynthEngine {
     this.releasingVoices = new Set();
     this._scheduledTimers = new Set();
     this._timedCounter = 0;
+    this._previewSource = null;
   }
 
   _buildMasterGraph(ctx) {
@@ -150,9 +151,57 @@ export class SynthEngine {
     return this.sampleBank.loadCustomFile(ctx, file, { baseCents });
   }
 
+  stopPreview() {
+    if (!this._previewSource) {
+      return;
+    }
+    const src = this._previewSource;
+    this._previewSource = null;
+    try {
+      src.onended = null;
+      src.stop?.();
+    } catch {
+      // Bereits gestoppte Preview-Quelle ignorieren
+    }
+    try {
+      src.disconnect?.();
+    } catch {
+      // Disconnect-Fehler ignorieren
+    }
+  }
+
+  async previewRawSample(sampleId) {
+    const ctx = await this.ensureReady();
+    const entry = await this.ensureSampleLoaded(sampleId);
+    if (!entry?.buffer || typeof ctx.createBufferSource !== 'function') {
+      return null;
+    }
+    this.stopPreview();
+
+    const src = ctx.createBufferSource();
+    src.buffer = entry.buffer;
+    src.loop = false;
+    src.playbackRate.setValueAtTime(1, ctx.currentTime);
+    src.connect(this.masterGainNode);
+    this._previewSource = src;
+    src.onended = () => {
+      if (this._previewSource === src) {
+        this._previewSource = null;
+      }
+      try {
+        src.disconnect?.();
+      } catch {
+        // Ignorieren
+      }
+    };
+    src.start(ctx.currentTime);
+    return entry;
+  }
+
   async reconfigureContext() {
     const oldCtx = this.ctx;
     this.stopAll();
+    this.stopPreview();
     this.ctx = null;
     this.voiceBusGain = null;
     this.limiter = null;
@@ -316,6 +365,7 @@ export class SynthEngine {
   }
 
   stopAll() {
+    this.stopPreview();
     for (const timer of this._scheduledTimers) {
       clearTimeout(timer);
     }

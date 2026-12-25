@@ -858,6 +858,16 @@ function initApp() {
           dspPanel?.setSampleStatus(`Fehler: ${err?.message ?? 'Sample nicht ladbar'}`);
         }
       },
+      onPreviewSample: async (sampleId) => {
+        dspPanel?.setSampleStatus('Lade Original-Sample…');
+        try {
+          const entry = await engine.previewRawSample(sampleId);
+          markAudioActiveButton();
+          dspPanel?.setSampleStatus(entry ? `Original: ${entry.name}` : 'Bitte zuerst ein Sample laden');
+        } catch (err) {
+          dspPanel?.setSampleStatus(`Fehler: ${err?.message ?? 'Sample nicht abspielbar'}`);
+        }
+      },
       onUploadSample: async (file) => {
         dspPanel?.setSampleStatus('Dekodiere Sample…');
         try {

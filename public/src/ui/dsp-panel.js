@@ -9,12 +9,13 @@ function setText(el, text) {
 }
 
 export class DspPanel {
-  constructor(root, state, { onChange, onSampleChange = null, onUploadSample = null }) {
+  constructor(root, state, { onChange, onSampleChange = null, onUploadSample = null, onPreviewSample = null }) {
     this.root = root;
     this.state = state;
     this.onChange = onChange;
     this.onSampleChange = onSampleChange;
     this.onUploadSample = onUploadSample;
+    this.onPreviewSample = onPreviewSample;
     this.editingRole = 'answer';
 
     this.els = {
@@ -25,6 +26,7 @@ export class DspPanel {
       sourceType: root.querySelector('#ctrl-source-type'),
       sampleControlsRow: root.querySelector('#sample-controls-row'),
       sampleId: root.querySelector('#ctrl-sample-id'),
+      btnPreviewSample: root.querySelector('#btn-preview-sample'),
       btnUploadSample: root.querySelector('#btn-upload-sample'),
       inputUploadSample: root.querySelector('#input-upload-sample'),
       sampleStatus: root.querySelector('#sample-status'),
@@ -303,6 +305,10 @@ export class DspPanel {
       profile.sampleId = this.els.sampleId.value;
       this._emit();
       this.onSampleChange?.(profile.sampleId);
+    });
+
+    this.els.btnPreviewSample?.addEventListener('click', () => {
+      this.onPreviewSample?.(this._activeProfile().sampleId);
     });
 
     this.els.btnUploadSample?.addEventListener('click', () => {

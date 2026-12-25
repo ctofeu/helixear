@@ -118,53 +118,93 @@ function generatePianoC4() {
   return normalize(applyFades(out, 0.002, 0.08));
 }
 
+function stringFormantGain(freqHz) {
+  const logDist = (centerHz, widthOct) => {
+    const d = Math.log2(freqHz / centerHz) / widthOct;
+    return Math.exp(-d * d);
+  };
+  const body = 0.72
+    + 0.42 * logDist(280, 0.55)
+    + 0.34 * logDist(520, 0.48)
+    + 0.28 * logDist(1050, 0.55)
+    + 0.18 * logDist(2200, 0.6);
+  const lowpass = 1 / (1 + Math.pow(freqHz / 2500, 2));
+  return body * lowpass;
+}
+
 function generateStringsC4() {
   const durationSec = 2.0;
   const n = Math.round(durationSec * SAMPLE_RATE);
+  const raw = new Float32Array(n);
   const out = new Float32Array(n);
+  const rng = makePrng(7331);
 
   const voices = [
-    { ratio: 0.9965, phase: 0.0, weight: 0.34 },
-    { ratio: 1.0, phase: 1.1, weight: 0.38 },
-    { ratio: 1.0038, phase: 2.4, weight: 0.34 },
+    { detuneCents: -7.0, vibRateHz: 4.6, vibPhase: 0.2, vibDepthCents: 4.2, weight: 0.18, phase: 0.0, harmOffset: 0.3 },
+    { detuneCents: -3.5, vibRateHz: 5.0, vibPhase: 1.7, vibDepthCents: 4.5, weight: 0.21, phase: 1.1, harmOffset: 0.9 },
+    { detuneCents: 0.0, vibRateHz: 4.85, vibPhase: 3.1, vibDepthCents: 4.0, weight: 0.24, phase: 2.3, harmOffset: 1.6 },
+    { detuneCents: 3.5, vibRateHz: 5.2, vibPhase: 4.4, vibDepthCents: 4.5, weight: 0.21, phase: 3.7, harmOffset: 2.2 },
+    { detuneCents: 7.5, vibRateHz: 5.4, vibPhase: 5.3, vibDepthCents: 4.2, weight: 0.18, phase: 4.9, harmOffset: 2.9 },
   ];
 
-  // Rohsignal mit Streicher-Obertonspektrum + sanftem Vibrato
-  const raw = new Float32Array(n + Math.round(0.35 * SAMPLE_RATE));
-  for (let i = 0; i < raw.length; i += 1) {
-    const t = i / SAMPLE_RATE;
-    const vib = 1 + 0.0022 * Math.sin(2 * Math.PI * 5.2 * t);
-    let sample = 0;
-    for (const v of voices) {
-      const baseF = C4_HZ * v.ratio * vib;
-      for (let k = 1; k <= 12; k += 1) {
-        const f = baseF * k;
-        if (f >= SAMPLE_RATE * 0.48) {
-          break;
-        }
-        const harmonicRoll = Math.exp(-k * 0.22) / k;
-        sample += v.weight * harmonicRoll * Math.sin(2 * Math.PI * f * t + v.phase * k);
-      }
+  // Vorab berechnete Formant-Gewichte je Oberton (C4-Referenz)
+  const harmonicGains = [];
+  for (let k = 1; k <= 14; k += 1) {
+    const f = C4_HZ * k;
+    if (f >= SAMPLE_RATE * 0.46) {
+      break;
     }
+    harmonicGains.push((1 / k) * stringFormantGain(f));
+  }
+
+  let bowLp = 0;
+  for (let i = 0; i < n; i += 1) {
+    const t = i / SAMPLE_RATE;
+    let sample = 0;
+
+    for (let vIdx = 0; vIdx < voices.length; vIdx += 1) {
+      const v = voices[vIdx];
+      const vibCents = v.vibDepthCents * Math.sin(2 * Math.PI * v.vibRateHz * t + v.vibPhase);
+      const instFreq = C4_HZ * Math.pow(2, (v.detuneCents + vibCents) / 1200);
+      // Korrekte Phasen-Integration: verhindert explodierendes FM-Geheul
+      v.phase += (2 * Math.PI * instFreq) / SAMPLE_RATE;
+      if (v.phase > Math.PI * 2) {
+        v.phase -= Math.PI * 2;
+      }
+
+      let voiceSample = 0;
+      for (let k = 1; k <= harmonicGains.length; k += 1) {
+        voiceSample += harmonicGains[k - 1] * Math.sin(k * v.phase + v.harmOffset * k);
+      }
+      sample += v.weight * voiceSample;
+    }
+
+    // Dezentes, warm gefiltertes Bogen-Rauschen
+    const white = rng() * 2 - 1;
+    bowLp = 0.88 * bowLp + 0.12 * white;
+    sample += 0.012 * bowLp;
+
     raw[i] = sample;
   }
 
-  // Nahtloser Crossfade-Loop zwischen 0.35 s und 1.75 s
+  // Nahtloser Equal-Power-Crossfade-Loop zwischen 0.35 s und 1.75 s (unberührt von äußeren Fades)
   const loopStart = Math.round(0.35 * SAMPLE_RATE);
   const loopEnd = Math.round(1.75 * SAMPLE_RATE);
   const xfade = Math.round(0.18 * SAMPLE_RATE);
   for (let i = 0; i < n; i += 1) {
     if (i >= loopEnd - xfade && i < loopEnd) {
-      const pos = (i - (loopEnd - xfade)) / xfade;
+      const k = i - (loopEnd - xfade);
+      const pos = k / xfade;
       const a = Math.cos(pos * Math.PI * 0.5);
       const b = Math.sin(pos * Math.PI * 0.5);
-      out[i] = raw[i] * a + raw[loopStart - xfade + (i - (loopEnd - xfade))] * b;
+      out[i] = raw[i] * a + raw[loopStart - xfade + k] * b;
     } else {
       out[i] = raw[i];
     }
   }
 
-  return normalize(applyFades(out, 0.025, 0.06));
+  // Weiches 40 ms Bogen-Anschwingen und 80 ms Ausklang außerhalb der Loop-Region
+  return normalize(applyFades(out, 0.04, 0.08));
 }
 
 function generateMarimbaC4() {
