@@ -840,6 +840,25 @@ function initApp() {
   if (dspScreenEl) {
     dspPanel = new DspPanel(dspScreenEl, state, {
       onChange: () => syncAll({ broadcast: true, persist: true }),
+      onSampleChange: async (sampleId) => {
+        dspPanel?.setSampleStatus('Lade Sample…');
+        try {
+          const entry = await engine.ensureSampleLoaded(sampleId);
+          dspPanel?.setSampleStatus(entry ? `Bereit: ${entry.name}` : 'Bitte eigenes Sample laden');
+        } catch (err) {
+          dspPanel?.setSampleStatus(`Fehler: ${err?.message ?? 'Sample nicht ladbar'}`);
+        }
+      },
+      onUploadSample: async (file) => {
+        dspPanel?.setSampleStatus('Dekodiere Sample…');
+        try {
+          const entry = await engine.loadCustomSample(file);
+          dspPanel?.setSampleStatus(`Geladen: ${entry.name}`);
+        } catch (err) {
+          dspPanel?.setSampleStatus(`Fehler: ${err?.message ?? 'Audiodatei ungültig'}`);
+          throw err;
+        }
+      },
     });
   }
 

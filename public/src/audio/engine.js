@@ -1,4 +1,5 @@
 import { computeAutoGain, clampNumber, resolveEffectiveProfile } from './dsp-math.js';
+import { SampleBank } from './sample-bank.js';
 import { SynthVoice } from './voice.js';
 
 const AUTO_GAIN_TIME_CONSTANT_SEC = 0.02;
@@ -36,8 +37,9 @@ function cloneStateSnapshot(state) {
 }
 
 export class SynthEngine {
-  constructor(initialState, { createAudioContext = defaultCreateAudioContext } = {}) {
+  constructor(initialState, { createAudioContext = defaultCreateAudioContext, sampleBank = null } = {}) {
     this._createAudioContext = createAudioContext;
+    this.sampleBank = sampleBank ?? new SampleBank();
     this.state = cloneStateSnapshot(initialState);
 
     this.ctx = null;
@@ -120,7 +122,32 @@ export class SynthEngine {
     if (this.ctx.state === 'suspended' && typeof this.ctx.resume === 'function') {
       await this.ctx.resume();
     }
+    this._preloadActiveSamples();
     return this.ctx;
+  }
+
+  _preloadActiveSamples() {
+    if (!this.ctx) {
+      return;
+    }
+    for (const profile of [this.state.synth.answerProfile, this.state.synth.promptProfile]) {
+      if (profile?.sourceType === 'sample' && profile.sampleId && profile.sampleId !== 'custom') {
+        void this.sampleBank.load(this.ctx, profile.sampleId).catch(() => {});
+      }
+    }
+  }
+
+  async ensureSampleLoaded(sampleId) {
+    const ctx = await this.ensureReady();
+    if (!sampleId || sampleId === 'custom') {
+      return this.sampleBank.getEntry('custom');
+    }
+    return this.sampleBank.load(ctx, sampleId);
+  }
+
+  async loadCustomSample(file, { baseCents = 4800 } = {}) {
+    const ctx = await this.ensureReady();
+    return this.sampleBank.loadCustomFile(ctx, file, { baseCents });
   }
 
   async reconfigureContext() {
@@ -150,6 +177,8 @@ export class SynthEngine {
       void this.reconfigureContext();
       return;
     }
+
+    this._preloadActiveSamples();
 
     const now = this.ctx.currentTime;
     this.masterGainNode.gain.setTargetAtTime(
@@ -183,6 +212,9 @@ export class SynthEngine {
 
     const now = Number.isFinite(startTime) ? startTime : this.ctx.currentTime;
     const profile = resolveEffectiveProfile(this.state.synth, role);
+    const sampleEntry = profile.sourceType === 'sample'
+      ? this.sampleBank.getEntry(profile.sampleId)
+      : null;
     const voice = new SynthVoice({
       ctx: this.ctx,
       destination: this.voiceBusGain,
@@ -194,6 +226,7 @@ export class SynthEngine {
       radialAmount: this.state.input.radialAmount,
       profile,
       tuning: this.state.tuning,
+      sampleEntry,
       startTime: now,
       onEnded: (_id, endedVoice) => {
         this.releasingVoices.delete(endedVoice);

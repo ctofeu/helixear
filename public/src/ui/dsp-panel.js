@@ -1,4 +1,5 @@
 import { SOUND_PRESETS, applySoundPreset } from '../audio/presets.js';
+import { SAMPLE_CATALOG } from '../audio/sample-bank.js';
 import { cutoffSliderToHz, hzToCutoffSlider } from './pitch-scope-math.js';
 
 function setText(el, text) {
@@ -8,16 +9,25 @@ function setText(el, text) {
 }
 
 export class DspPanel {
-  constructor(root, state, { onChange }) {
+  constructor(root, state, { onChange, onSampleChange = null, onUploadSample = null }) {
     this.root = root;
     this.state = state;
     this.onChange = onChange;
+    this.onSampleChange = onSampleChange;
+    this.onUploadSample = onUploadSample;
     this.editingRole = 'answer';
 
     this.els = {
       separateProfiles: root.querySelector('#ctrl-separate-profiles'),
       profileBtns: [...root.querySelectorAll('[data-profile-role]')],
       soundPreset: root.querySelector('#ctrl-sound-preset'),
+
+      sourceType: root.querySelector('#ctrl-source-type'),
+      sampleControlsRow: root.querySelector('#sample-controls-row'),
+      sampleId: root.querySelector('#ctrl-sample-id'),
+      btnUploadSample: root.querySelector('#btn-upload-sample'),
+      inputUploadSample: root.querySelector('#input-upload-sample'),
+      sampleStatus: root.querySelector('#sample-status'),
 
       waveform: root.querySelector('#ctrl-waveform'),
       subLevel: root.querySelector('#ctrl-sub-level'),
@@ -61,8 +71,31 @@ export class DspPanel {
     };
 
     this._populatePresets();
+    this._populateSamples();
     this._bindEvents();
     this.syncFromState(state);
+  }
+
+  _populateSamples() {
+    const selectEl = this.els.sampleId;
+    if (!selectEl) {
+      return;
+    }
+    selectEl.replaceChildren();
+    for (const item of SAMPLE_CATALOG) {
+      const opt = document.createElement('option');
+      opt.value = item.id;
+      opt.textContent = item.name;
+      selectEl.appendChild(opt);
+    }
+    const customOpt = document.createElement('option');
+    customOpt.value = 'custom';
+    customOpt.textContent = 'Eigenes Sample';
+    selectEl.appendChild(customOpt);
+  }
+
+  setSampleStatus(text) {
+    setText(this.els.sampleStatus, text);
   }
 
   _populatePresets() {
@@ -138,6 +171,15 @@ export class DspPanel {
 
     if (this.els.separateProfiles) {
       this.els.separateProfiles.checked = Boolean(this.state.synth.separateTrainingProfiles);
+    }
+    if (this.els.sourceType) {
+      this.els.sourceType.value = profile.sourceType ?? 'osc';
+    }
+    if (this.els.sampleControlsRow) {
+      this.els.sampleControlsRow.hidden = (profile.sourceType ?? 'osc') !== 'sample';
+    }
+    if (this.els.sampleId) {
+      this.els.sampleId.value = profile.sampleId ?? 'piano';
     }
     if (this.els.waveform) {
       this.els.waveform.value = profile.waveform;
@@ -242,6 +284,46 @@ export class DspPanel {
         this.onChange?.(this.state);
       }
       this.els.soundPreset.value = '';
+    });
+
+    this.els.sourceType?.addEventListener('change', () => {
+      const profile = this._activeProfile();
+      profile.sourceType = this.els.sourceType.value;
+      if (this.els.sampleControlsRow) {
+        this.els.sampleControlsRow.hidden = profile.sourceType !== 'sample';
+      }
+      this._emit();
+      if (profile.sourceType === 'sample') {
+        this.onSampleChange?.(profile.sampleId);
+      }
+    });
+
+    this.els.sampleId?.addEventListener('change', () => {
+      const profile = this._activeProfile();
+      profile.sampleId = this.els.sampleId.value;
+      this._emit();
+      this.onSampleChange?.(profile.sampleId);
+    });
+
+    this.els.btnUploadSample?.addEventListener('click', () => {
+      this.els.inputUploadSample?.click();
+    });
+
+    this.els.inputUploadSample?.addEventListener('change', async () => {
+      const file = this.els.inputUploadSample.files?.[0];
+      if (!file) {
+        return;
+      }
+      try {
+        await this.onUploadSample?.(file);
+        const profile = this._activeProfile();
+        profile.sourceType = 'sample';
+        profile.sampleId = 'custom';
+        this.syncFromState(this.state);
+        this._emit();
+      } finally {
+        this.els.inputUploadSample.value = '';
+      }
     });
 
     this.els.waveform?.addEventListener('change', () => {

@@ -42,6 +42,7 @@ export class SynthVoice {
     radialAmount = 0.5,
     profile,
     tuning,
+    sampleEntry = null,
     startTime = ctx.currentTime,
     onEnded = null,
   }) {
@@ -72,6 +73,15 @@ export class SynthVoice {
     this.glideStartTime = startTime;
     this.glideSec = 0;
 
+    this.useSample = Boolean(
+      this.profile.sourceType === 'sample'
+      && sampleEntry?.buffer
+      && typeof ctx.createBufferSource === 'function',
+    );
+    this.sampleBaseHz = this.useSample
+      ? clampFrequency(centsToFrequency(sampleEntry.baseCents ?? 4800, this.tuning))
+      : 261.625565;
+
     const mainFreq = this._computeMainFreq(absCents);
 
     this.filter = ctx.createBiquadFilter();
@@ -86,7 +96,7 @@ export class SynthVoice {
     this.exprGain.gain.setValueAtTime(this.effectiveVolumeGain, startTime);
 
     this.mainGain = ctx.createGain();
-    this.mainGain.gain.setValueAtTime(MAIN_GAIN_SCALE, startTime);
+    this.mainGain.gain.setValueAtTime(this.useSample ? 0.95 : MAIN_GAIN_SCALE, startTime);
 
     this.subGain = ctx.createGain();
     this.subGain.gain.setValueAtTime(initialMod.subLevel * AUX_GAIN_SCALE, startTime);
@@ -97,21 +107,6 @@ export class SynthVoice {
       startTime,
     );
 
-    this.mainOsc = ctx.createOscillator();
-    this.mainOsc.type = this.profile.waveform;
-    this.mainOsc.frequency.setValueAtTime(mainFreq, startTime);
-    this.mainOsc.detune.setValueAtTime(this.radialPitchOffsetCents, startTime);
-
-    this.subOsc = ctx.createOscillator();
-    this.subOsc.type = 'sine';
-    this.subOsc.frequency.setValueAtTime(clampFrequency(mainFreq * 0.5), startTime);
-    this.subOsc.detune.setValueAtTime(this.radialPitchOffsetCents, startTime);
-
-    this.osc2 = ctx.createOscillator();
-    this.osc2.type = this.profile.osc2Waveform;
-    this.osc2.frequency.setValueAtTime(mainFreq, startTime);
-    this.osc2.detune.setValueAtTime(initialMod.osc2DetuneCents + this.radialPitchOffsetCents, startTime);
-
     this.lfoOsc = ctx.createOscillator();
     this.lfoOsc.type = 'sine';
     this.lfoOsc.frequency.setValueAtTime(this.effectiveVibratoRateHz, startTime);
@@ -119,23 +114,65 @@ export class SynthVoice {
     this.lfoGain = ctx.createGain();
     this.lfoGain.gain.setValueAtTime(this.effectiveVibratoDepthCents, startTime);
 
-    // Signalkette aufbauen
-    this.mainOsc.connect(this.mainGain);
-    this.subOsc.connect(this.subGain);
-    this.osc2.connect(this.osc2Gain);
+    this.mainOsc = null;
+    this.subOsc = null;
+    this.osc2 = null;
+    this.sampleSource = null;
 
-    this.mainGain.connect(this.filter);
-    this.subGain.connect(this.filter);
-    this.osc2Gain.connect(this.filter);
+    if (this.useSample) {
+      this.sampleSource = ctx.createBufferSource();
+      this.sampleSource.buffer = sampleEntry.buffer;
+      if (sampleEntry.loop) {
+        this.sampleSource.loop = true;
+        if (Number.isFinite(sampleEntry.loopStartSec)) {
+          this.sampleSource.loopStart = sampleEntry.loopStartSec;
+        }
+        if (Number.isFinite(sampleEntry.loopEndSec) && sampleEntry.loopEndSec > 0) {
+          this.sampleSource.loopEnd = sampleEntry.loopEndSec;
+        }
+      }
+      const rate = Math.max(0.05, Math.min(16, mainFreq / this.sampleBaseHz));
+      this.sampleSource.playbackRate.setValueAtTime(rate, startTime);
+      if (this.sampleSource.detune) {
+        this.sampleSource.detune.setValueAtTime(this.radialPitchOffsetCents, startTime);
+        this.lfoGain.connect(this.sampleSource.detune);
+      }
+      this.sampleSource.connect(this.mainGain);
+      this.mainGain.connect(this.filter);
+    } else {
+      this.mainOsc = ctx.createOscillator();
+      this.mainOsc.type = this.profile.waveform;
+      this.mainOsc.frequency.setValueAtTime(mainFreq, startTime);
+      this.mainOsc.detune.setValueAtTime(this.radialPitchOffsetCents, startTime);
+
+      this.subOsc = ctx.createOscillator();
+      this.subOsc.type = 'sine';
+      this.subOsc.frequency.setValueAtTime(clampFrequency(mainFreq * 0.5), startTime);
+      this.subOsc.detune.setValueAtTime(this.radialPitchOffsetCents, startTime);
+
+      this.osc2 = ctx.createOscillator();
+      this.osc2.type = this.profile.osc2Waveform;
+      this.osc2.frequency.setValueAtTime(mainFreq, startTime);
+      this.osc2.detune.setValueAtTime(initialMod.osc2DetuneCents + this.radialPitchOffsetCents, startTime);
+
+      this.mainOsc.connect(this.mainGain);
+      this.subOsc.connect(this.subGain);
+      this.osc2.connect(this.osc2Gain);
+
+      this.mainGain.connect(this.filter);
+      this.subGain.connect(this.filter);
+      this.osc2Gain.connect(this.filter);
+
+      this.lfoGain.connect(this.mainOsc.detune);
+      this.lfoGain.connect(this.subOsc.detune);
+      this.lfoGain.connect(this.osc2.detune);
+    }
 
     this.filter.connect(this.envGain);
     this.envGain.connect(this.exprGain);
     this.exprGain.connect(this.destination);
 
     this.lfoOsc.connect(this.lfoGain);
-    this.lfoGain.connect(this.mainOsc.detune);
-    this.lfoGain.connect(this.subOsc.detune);
-    this.lfoGain.connect(this.osc2.detune);
 
     // ADSR Attack & Decay
     const attackSec = clampNumber(this.profile.adsr.attackSec, 0.001, 5, 0.015);
@@ -146,9 +183,13 @@ export class SynthVoice {
     this.envGain.gain.linearRampToValueAtTime(1, startTime + attackSec);
     this.envGain.gain.exponentialRampToValueAtTime(sustainTarget, startTime + attackSec + decaySec);
 
-    this.mainOsc.start(startTime);
-    this.subOsc.start(startTime);
-    this.osc2.start(startTime);
+    if (this.useSample) {
+      this.sampleSource.start(startTime);
+    } else {
+      this.mainOsc.start(startTime);
+      this.subOsc.start(startTime);
+      this.osc2.start(startTime);
+    }
     this.lfoOsc.start(startTime);
   }
 
@@ -158,9 +199,22 @@ export class SynthVoice {
 
   _applyFrequencyRamp(targetAbsCents, glideSec, now) {
     const mainTargetHz = this._computeMainFreq(targetAbsCents);
-    const subTargetHz = clampFrequency(mainTargetHz * 0.5);
     const currentCents = this.glideStartCents + this.radialPitchOffsetCents;
     const currentMainHz = this._computeMainFreq(currentCents);
+
+    if (this.useSample && this.sampleSource) {
+      const currRate = Math.max(0.05, Math.min(16, currentMainHz / this.sampleBaseHz));
+      const nextRate = Math.max(0.05, Math.min(16, mainTargetHz / this.sampleBaseHz));
+      holdOrCancelParam(this.sampleSource.playbackRate, now, currRate);
+      if (glideSec > 0) {
+        this.sampleSource.playbackRate.exponentialRampToValueAtTime(nextRate, now + glideSec);
+      } else {
+        this.sampleSource.playbackRate.setValueAtTime(nextRate, now);
+      }
+      return;
+    }
+
+    const subTargetHz = clampFrequency(mainTargetHz * 0.5);
     const currentSubHz = clampFrequency(currentMainHz * 0.5);
 
     for (const [osc, currHz, nextHz] of [
@@ -216,9 +270,13 @@ export class SynthVoice {
       PARAM_TIME_CONSTANT_SEC,
     );
     // Detune unabhängig von frequency/Glide über Web-Audio detune-AudioParam anwenden
-    this.mainOsc.detune.setTargetAtTime(mod.pitchOffsetCents, now, PARAM_TIME_CONSTANT_SEC);
-    this.subOsc.detune.setTargetAtTime(mod.pitchOffsetCents, now, PARAM_TIME_CONSTANT_SEC);
-    this.osc2.detune.setTargetAtTime(mod.osc2DetuneCents + mod.pitchOffsetCents, now, PARAM_TIME_CONSTANT_SEC);
+    if (this.useSample && this.sampleSource) {
+      this.sampleSource.detune?.setTargetAtTime(mod.pitchOffsetCents, now, PARAM_TIME_CONSTANT_SEC);
+    } else {
+      this.mainOsc.detune.setTargetAtTime(mod.pitchOffsetCents, now, PARAM_TIME_CONSTANT_SEC);
+      this.subOsc.detune.setTargetAtTime(mod.pitchOffsetCents, now, PARAM_TIME_CONSTANT_SEC);
+      this.osc2.detune.setTargetAtTime(mod.osc2DetuneCents + mod.pitchOffsetCents, now, PARAM_TIME_CONSTANT_SEC);
+    }
     this.lfoOsc.frequency.setTargetAtTime(this.effectiveVibratoRateHz, now, PARAM_TIME_CONSTANT_SEC);
     this.lfoGain.gain.setTargetAtTime(this.effectiveVibratoDepthCents, now, PARAM_TIME_CONSTANT_SEC);
     this.exprGain.gain.setTargetAtTime(this.effectiveVolumeGain, now, PARAM_TIME_CONSTANT_SEC);
@@ -241,8 +299,10 @@ export class SynthVoice {
     this.radialAmount = clampNumber(radialAmount, 0, 1, 0.5);
     this.tuning = { ...tuning };
 
-    this.mainOsc.type = this.profile.waveform;
-    this.osc2.type = this.profile.osc2Waveform;
+    if (!this.useSample) {
+      this.mainOsc.type = this.profile.waveform;
+      this.osc2.type = this.profile.osc2Waveform;
+    }
     this.filter.type = this.profile.filter.type;
     this.filter.Q.setTargetAtTime(clampNumber(this.profile.filter.q, 0.1, 30, 1.2), now, PARAM_TIME_CONSTANT_SEC);
 
@@ -263,9 +323,14 @@ export class SynthVoice {
     this.envGain.gain.exponentialRampToValueAtTime(MIN_SAFE_GAIN, now + releaseSec);
 
     const stopAt = now + releaseSec + 0.03;
-    this.mainOsc.stop(stopAt);
-    this.subOsc.stop(stopAt);
-    this.osc2.stop(stopAt);
+    const primarySource = this.useSample ? this.sampleSource : this.mainOsc;
+    if (this.useSample) {
+      this.sampleSource?.stop(stopAt);
+    } else {
+      this.mainOsc.stop(stopAt);
+      this.subOsc.stop(stopAt);
+      this.osc2.stop(stopAt);
+    }
     this.lfoOsc.stop(stopAt);
 
     let finished = false;
@@ -280,7 +345,9 @@ export class SynthVoice {
       }
     };
 
-    this.mainOsc.onended = finish;
+    if (primarySource) {
+      primarySource.onended = finish;
+    }
     const timeoutMs = Math.ceil((releaseSec + 0.12) * 1000);
     this._endTimer = setTimeout(finish, timeoutMs);
     if (typeof this._endTimer.unref === 'function') {
@@ -294,10 +361,14 @@ export class SynthVoice {
     }
     this.releasing = true;
     try {
-      this.mainOsc.stop(now);
-      this.subOsc.stop(now);
-      this.osc2.stop(now);
-      this.lfoOsc.stop(now);
+      if (this.useSample) {
+        this.sampleSource?.stop(now);
+      } else {
+        this.mainOsc?.stop(now);
+        this.subOsc?.stop(now);
+        this.osc2?.stop(now);
+      }
+      this.lfoOsc?.stop(now);
     } catch {
       // Bereits gestoppte Oszillatoren ignorieren
     }
@@ -314,6 +385,7 @@ export class SynthVoice {
       this._endTimer = null;
     }
     for (const node of [
+      this.sampleSource,
       this.mainOsc,
       this.subOsc,
       this.osc2,
@@ -326,6 +398,9 @@ export class SynthVoice {
       this.envGain,
       this.exprGain,
     ]) {
+      if (!node) {
+        continue;
+      }
       try {
         node.disconnect();
       } catch {

@@ -321,6 +321,24 @@
             <fieldset class="dsp-group">
               <legend>Quellen</legend>
               <div class="param-row">
+                <label class="field field-grow">
+                  <span>Klangquelle</span>
+                  <select id="ctrl-source-type">
+                    <option value="osc" selected>Synthesizer (Oszillator)</option>
+                    <option value="sample">Sample-Instrument (MIT)</option>
+                  </select>
+                </label>
+              </div>
+              <div class="param-row" id="sample-controls-row" hidden>
+                <label class="field field-grow">
+                  <span>Sample (C4-Referenz)</span>
+                  <select id="ctrl-sample-id"></select>
+                </label>
+                <button type="button" class="btn btn-compact" id="btn-upload-sample">Eigenes Sample…</button>
+                <input id="input-upload-sample" type="file" accept="audio/*" hidden />
+                <span class="modal-hint" id="sample-status">MIT-Open-Source-Samples</span>
+              </div>
+              <div class="param-row">
                 <label class="field">
                   <span>Oszillator 1</span>
                   <select id="ctrl-waveform">

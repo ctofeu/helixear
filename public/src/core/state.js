@@ -15,6 +15,8 @@ const CHORD_PLAYBACKS = new Set(['simultaneous', 'arpeggio']);
 const RADIAL_TARGETS = new Set(['filterCutoff', 'harmonics', 'vibrato', 'vibratoRate', 'volume']);
 const RANGE_UNITS = new Set(['note', 'hz']);
 const WAVEFORMS = new Set(['sine', 'triangle', 'sawtooth', 'square']);
+const SOURCE_TYPES = new Set(['osc', 'sample']);
+const SAMPLE_IDS = new Set(['piano', 'strings', 'marimba', 'nylon', 'custom']);
 const FILTER_TYPES = new Set(['lowpass', 'bandpass', 'highpass']);
 
 function clamp(value, min, max, fallback) {
@@ -31,6 +33,8 @@ function pickEnum(value, allowed, fallback) {
 
 function createDefaultSynthProfile(overrides = {}) {
   return {
+    sourceType: overrides.sourceType ?? 'osc',
+    sampleId: overrides.sampleId ?? 'piano',
     waveform: overrides.waveform ?? 'triangle',
     subLevel: overrides.subLevel ?? 0.2,
     osc2Enabled: overrides.osc2Enabled ?? false,
@@ -132,6 +136,8 @@ function normalizeSynthProfile(raw, fallback) {
   const filter = src.filter && typeof src.filter === 'object' ? src.filter : {};
 
   return {
+    sourceType: pickEnum(src.sourceType, SOURCE_TYPES, fallback.sourceType),
+    sampleId: pickEnum(src.sampleId, SAMPLE_IDS, fallback.sampleId),
     waveform: pickEnum(src.waveform, WAVEFORMS, fallback.waveform),
     subLevel: clamp(src.subLevel, 0, 1, fallback.subLevel),
     osc2Enabled: typeof src.osc2Enabled === 'boolean' ? src.osc2Enabled : fallback.osc2Enabled,
