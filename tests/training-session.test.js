@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PRESET_DIVISIONS, buildOvertoneNodes } from '../public/src/core/tuning.js';
-import { describeInterval, generateTask } from '../public/src/training/generators.js';
+import { describeInterval, generateTask, invertChordDeltas } from '../public/src/training/generators.js';
 import { TrainingSession } from '../public/src/training/session.js';
 
 const EPS = 1e-6;
@@ -380,4 +380,47 @@ test('Endlos-Sequenz schiebt Basiston weiter, zieht Basiston-Strafe ab und setzt
   assert.ok(Math.abs(step2.score - 1.0) < EPS);
   assert.equal(step2.prompt.status, 'active');
   assert.equal(step2.prompt.infinite, true);
+});
+
+test('Akkord-Filter, Umkehrungen und itemKey-Aufzeichnung in der Historie', () => {
+  // invertChordDeltas
+  assert.deepEqual(invertChordDeltas([0, 400, 700], 0), [0, 400, 700]);
+  assert.deepEqual(invertChordDeltas([0, 400, 700], 1), [0, 300, 800]);
+  assert.deepEqual(invertChordDeltas([0, 400, 700], 2), [0, 500, 900]);
+
+  const rng = makeFixedRng([0.1, 0.4, 0.7, 0.9, 0.25, 0.55]);
+  const div12 = PRESET_DIVISIONS['12-tet'];
+
+  for (let i = 0; i < 12; i += 1) {
+    const task = generateTask({
+      mode: 'chord',
+      division: div12,
+      minCents: 3600,
+      maxCents: 7200,
+      allowedChordNames: ['Dur-Dreiklang', 'Moll-Dreiklang'],
+      chordAllowInversions: true,
+      rng,
+    });
+    assert.ok(task.itemKey === 'Dur-Dreiklang' || task.itemKey === 'Moll-Dreiklang');
+    assert.ok(task.detail.startsWith(task.itemKey));
+  }
+
+  // itemKey wird in session.history gespeichert
+  const session = new TrainingSession({ neutralityCents: 100 });
+  const iv = generateTask({
+    mode: 'interval',
+    division: div12,
+    minCents: 4800,
+    maxCents: 6700,
+    intervalDirection: 'up',
+    allowedIntervalCents: [700],
+    intervalPlayback: 'sequential',
+    rng,
+  });
+  session.setTaskForTesting(iv);
+  session.submitNote(iv.targetCents);
+  const hist = session.getStats().history;
+  assert.equal(hist.length, 1);
+  assert.equal(hist[0].itemKey, 'Reine Quinte');
+  assert.ok(hist[0].detail.includes('Reine Quinte'));
 });

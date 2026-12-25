@@ -4,7 +4,7 @@ import {
   evaluateChordAnswer,
   evaluateNoteAnswer,
 } from '../core/scoring.js';
-import { buildScalePool, describeInterval, generateTask, pickNextSequenceTarget } from './generators.js';
+import { buildScalePool, describeInterval, generateTask, intervalShortKey, pickNextSequenceTarget } from './generators.js';
 
 const TRAINING_MODES = new Set(['absolute', 'relative', 'sequence', 'interval', 'chord']);
 
@@ -26,6 +26,10 @@ export class TrainingSession {
       allowedIntervalCents: Array.isArray(config.allowedIntervalCents) ? config.allowedIntervalCents.slice() : [],
       intervalPlayback: config.intervalPlayback ?? 'sequential',
       chordPlayback: config.chordPlayback ?? 'simultaneous',
+      allowedChordNames: Array.isArray(config.allowedChordNames) ? config.allowedChordNames.slice() : [],
+      chordAllowInversions: Boolean(config.chordAllowInversions),
+      autoAdvanceOnHit: Boolean(config.autoAdvanceOnHit),
+      autoAdvanceDelayMs: config.autoAdvanceDelayMs ?? 900,
       sequenceInfinite: Boolean(config.sequenceInfinite),
       sequenceLength: config.sequenceLength ?? 4,
       sequenceTempoBpm: config.sequenceTempoBpm ?? 110,
@@ -153,6 +157,8 @@ export class TrainingSession {
       allowedIntervalCents: this.config.allowedIntervalCents,
       intervalPlayback: this.config.intervalPlayback,
       chordPlayback: this.config.chordPlayback,
+      allowedChordNames: this.config.allowedChordNames,
+      chordAllowInversions: this.config.chordAllowInversions,
       sequenceInfinite: this.config.sequenceInfinite,
       sequenceLength: this.config.sequenceLength,
       rng: this.rng,
@@ -309,6 +315,8 @@ export class TrainingSession {
       ts: new Date().toISOString(),
       mode: this.mode,
       divisionId: this.division.id,
+      itemKey: this.task?.itemKey ?? this.mode,
+      detail: this.task?.detail ?? '',
       ...entry,
     });
     if (this.history.length > 1000) {
@@ -382,6 +390,7 @@ export class TrainingSession {
           this.task.promptNotes = [nextBase, next.targetCents];
           this.task.sequenceNotes = [nextBase, next.targetCents];
           this.task.detail = next.detail;
+          this.task.itemKey = next.itemKey;
           this.task.label = `Endlos-Sequenz (Schritt ${nextStepIndex + 1}): neuer Basiston leuchtet — finde den nächsten Ton`;
           this.retriesUsed = 0;
           this.stepPenalty = 0;
@@ -406,6 +415,7 @@ export class TrainingSession {
           this.task.highlightedNodes = [nextBase];
           this.task.targetCents = nextTarget;
           this.task.detail = describeInterval(nextTarget - nextBase, this.division, { overtoneNodes: this.overtoneNodes });
+          this.task.itemKey = intervalShortKey(nextTarget - nextBase, this.division, this.overtoneNodes);
           this.task.label = `Sequenz (Schritt ${nextStepIndex + 1}/${maxSteps}): Treffer! Nächster Ton`;
           this.retriesUsed = 0;
           this.stepPenalty = 0;

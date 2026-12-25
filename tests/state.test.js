@@ -12,6 +12,7 @@ import {
 test('createDefaultState liefert gültige V1-Defaults gemäß SPECS.md', () => {
   const state = createDefaultState();
   assert.equal(state.layout.mode, 'split');
+  assert.equal(state.layout.sideTab, 'dsp');
   assert.equal(state.tuning.a4Hz, 440);
   assert.equal(state.tuning.divisionId, '12-tet');
   assert.equal(state.tuning.turnsPerOctave, 1);
@@ -23,6 +24,10 @@ test('createDefaultState liefert gültige V1-Defaults gemäß SPECS.md', () => {
   assert.equal(state.training.sequenceBasePenalty, 0.2);
   assert.equal(state.training.intervalPlayback, 'sequential');
   assert.equal(state.training.chordPlayback, 'simultaneous');
+  assert.deepEqual(state.training.allowedChordNames, []);
+  assert.equal(state.training.chordAllowInversions, false);
+  assert.equal(state.training.autoAdvanceOnHit, false);
+  assert.equal(state.training.autoAdvanceDelayMs, 900);
   assert.equal(state.training.intervalDirection, 'both');
   assert.equal(state.training.minIntervalCents, 100);
   assert.equal(state.training.maxIntervalCents, 1200);
@@ -105,6 +110,7 @@ test('migrateState klemmt Grenzwerte und bereinigt ungültige Enums', () => {
 
   // Migration und Clamping neuer Trainings-Parameter
   const trainingMigrated = migrateState({
+    layout: { sideTab: 'unknown' },
     training: {
       absoluteMinCents: 6000,
       absoluteMaxCents: 4800,
@@ -114,12 +120,17 @@ test('migrateState klemmt Grenzwerte und bereinigt ungültige Enums', () => {
       allowedIntervalCents: [700, 300, 300, -50, 9999, 'bad'],
       intervalPlayback: 'random',
       chordPlayback: 'broken',
+      allowedChordNames: ['Dur-Dreiklang', 'Dur-Dreiklang', '  ', 'Moll-Dreiklang'],
+      chordAllowInversions: true,
+      autoAdvanceOnHit: true,
+      autoAdvanceDelayMs: 9999,
       sequenceInfinite: false,
       sequenceLength: 99,
       sequenceTempoBpm: 999,
       sequenceBasePenalty: 5,
     },
   });
+  assert.equal(trainingMigrated.layout.sideTab, 'dsp');
   assert.equal(trainingMigrated.training.absoluteMinCents, 6000);
   assert.equal(trainingMigrated.training.absoluteMaxCents, 6000);
   assert.equal(trainingMigrated.training.intervalDirection, 'both');
@@ -128,10 +139,16 @@ test('migrateState klemmt Grenzwerte und bereinigt ungültige Enums', () => {
   assert.deepEqual(trainingMigrated.training.allowedIntervalCents, [300, 700]);
   assert.equal(trainingMigrated.training.intervalPlayback, 'sequential');
   assert.equal(trainingMigrated.training.chordPlayback, 'simultaneous');
+  assert.deepEqual(trainingMigrated.training.allowedChordNames, ['Dur-Dreiklang', 'Moll-Dreiklang']);
+  assert.equal(trainingMigrated.training.chordAllowInversions, true);
+  assert.equal(trainingMigrated.training.autoAdvanceOnHit, true);
+  assert.equal(trainingMigrated.training.autoAdvanceDelayMs, 3000);
   assert.equal(trainingMigrated.training.sequenceInfinite, false);
   assert.equal(trainingMigrated.training.sequenceLength, 8);
   assert.equal(trainingMigrated.training.sequenceTempoBpm, 240);
   assert.equal(trainingMigrated.training.sequenceBasePenalty, 1);
+  assert.equal(migrateState({ layout: { sideTab: 'training' } }).layout.sideTab, 'training');
+  assert.equal(migrateState({ layout: { sideTab: 'tuning' } }).layout.sideTab, 'tuning');
 });
 
 test('Export/Import-Envelope unterstützt Roundtrip und lehnt ungültige Daten ab', () => {

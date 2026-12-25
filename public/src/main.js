@@ -23,6 +23,7 @@ import { PitchScope } from './ui/pitch-scope.js';
 import { DspPanel } from './ui/dsp-panel.js';
 import { LayoutManager } from './ui/layout-manager.js';
 import { TrainingPanel } from './ui/training-panel.js';
+import { TuningPanel } from './ui/tuning-panel.js';
 import { DataModal } from './ui/data-modal.js';
 import { ShareModal } from './ui/share-modal.js';
 import { HelixFullscreenController } from './ui/fullscreen-controller.js';
@@ -147,6 +148,8 @@ function initApp() {
   const popoutControlsEl = document.getElementById('popout-controls');
   const popoutBadgeEl = document.getElementById('popout-badge');
   const tabBarEl = document.getElementById('tab-bar');
+  const sideTabBarEl = document.getElementById('side-tab-bar');
+  const tuningPaneEl = document.getElementById('side-pane-tuning');
   const btnOpenPopout = document.getElementById('btn-open-popout');
   const popoutHintEl = document.getElementById('popout-hint');
   const btnClosePopout = document.getElementById('btn-close-popout');
@@ -223,6 +226,7 @@ function initApp() {
   let glideTimer = null;
   let chordCommitTimer = null;
   let sequenceNextTimer = null;
+  let autoAdvanceTimer = null;
   let saveTimer = null;
   let lastFeedback = { text: '', tone: 'neutral' };
   const heldPointers = new Set();
@@ -234,6 +238,7 @@ function initApp() {
   const scope = scopeCanvasEl ? new PitchScope(scopeCanvasEl, { windowMs: 4000 }) : null;
   let dspPanel = null;
   let trainingPanel = null;
+  let tuningPanel = null;
   let dataModal = null;
   let shareModal = null;
 
@@ -305,6 +310,13 @@ function initApp() {
     if (sequenceNextTimer !== null) {
       clearTimeout(sequenceNextTimer);
       sequenceNextTimer = null;
+    }
+  }
+
+  function clearAutoAdvanceTimer() {
+    if (autoAdvanceTimer !== null) {
+      clearTimeout(autoAdvanceTimer);
+      autoAdvanceTimer = null;
     }
   }
 
@@ -497,7 +509,27 @@ function initApp() {
       }, delayMs);
     }
 
+    if (result.outcome === 'hit' && state.training.autoAdvanceOnHit && state.training.mode !== 'free') {
+      clearAutoAdvanceTimer();
+      const delayMs = Math.max(250, Math.min(3000, Number(state.training.autoAdvanceDelayMs) || 900));
+      autoAdvanceTimer = setTimeout(() => {
+        autoAdvanceTimer = null;
+        if (state.training.mode === 'free') {
+          return;
+        }
+        clearChordCommitTimer();
+        clearSequenceNextTimer();
+        heldTrainingVoices.clear();
+        lastFeedback = { text: '', tone: 'neutral' };
+        syncSessionHelixContext();
+        session.nextTask(getActiveDivision(state));
+        applyTrainingVisuals();
+        playCurrentPrompt();
+      }, delayMs);
+    }
+
     if (result.outcome === 'hit' || result.outcome === 'revealed' || result.outcome === 'repeat' || result.outcome === 'adaptive') {
+      trainingPanel?.renderAnalytics(state.results);
       syncAll({ broadcast: true, persist: true });
     }
   }
@@ -505,8 +537,12 @@ function initApp() {
   function startTrainingMode(mode, { playPrompt = true } = {}) {
     clearChordCommitTimer();
     clearSequenceNextTimer();
+    clearAutoAdvanceTimer();
     heldTrainingVoices.clear();
     lastFeedback = { text: '', tone: 'neutral' };
+    if (mode !== 'free' && !windowRole.isPopout && state.layout.mode === 'split') {
+      layoutManager.setSideTab('training', { emit: false });
+    }
     syncSessionHelixContext();
     session.updateConfig(state.training);
     session.start(mode, getActiveDivision(state));
@@ -724,7 +760,7 @@ function initApp() {
       if (spiralScreenEl && !spiralScreenEl.hidden) {
         spiral?.forceResize();
       }
-      if (dspScreenEl && !dspScreenEl.hidden) {
+      if (dspScreenEl && !dspScreenEl.hidden && state.layout.sideTab === 'dsp') {
         scope?.forceResize();
       }
     });
@@ -737,6 +773,7 @@ function initApp() {
     layoutControlsEl,
     popoutControlsEl,
     tabBarEl,
+    sideTabBarEl,
     btnOpenPopout,
     popoutHintEl,
     btnClosePopout,
@@ -752,6 +789,8 @@ function initApp() {
     syncSpiralControlsFromState();
     syncSessionHelixContext();
     trainingPanel?.syncHelixOptions(state, getActiveDivision(state), getActiveOvertoneNodes(state));
+    trainingPanel?.renderAnalytics(state.results);
+    tuningPanel?.syncFromState(state);
     syncScopeOptions();
     renderHeaderPills(state, syncChannel.transport, windowRole);
     renderTelemetry();
@@ -767,9 +806,11 @@ function initApp() {
 
   function applyFullState(nextState, { broadcast = true, immediatePersist = true } = {}) {
     clearSequenceNextTimer();
+    clearAutoAdvanceTimer();
     state = migrateState(nextState);
     dspPanel?.syncFromState(state);
     trainingPanel?.syncFromState(state);
+    tuningPanel?.syncFromState(state);
     syncSessionHelixContext();
     session.updateConfig(state.training);
     session.hydrateHistory(state.results);
@@ -783,6 +824,7 @@ function initApp() {
     }
     lastFeedback = { text: '', tone: 'neutral' };
     applyTrainingVisuals();
+    trainingPanel?.renderAnalytics(state.results);
     syncAll({ broadcast, persist: true, immediatePersist });
   }
 
@@ -792,8 +834,8 @@ function initApp() {
     });
   }
 
-  if (spiralScreenEl) {
-    trainingPanel = new TrainingPanel(spiralScreenEl, state, {
+  if (workspaceEl) {
+    trainingPanel = new TrainingPanel(workspaceEl, state, {
       onModeChange: (mode) => startTrainingMode(mode, { playPrompt: true }),
       onConfigChange: (_nextState, { regenerate = false } = {}) => {
         syncSessionHelixContext();
@@ -801,6 +843,7 @@ function initApp() {
         if (regenerate && state.training.mode !== 'free') {
           clearChordCommitTimer();
           clearSequenceNextTimer();
+          clearAutoAdvanceTimer();
           heldTrainingVoices.clear();
           lastFeedback = { text: '', tone: 'neutral' };
           session.nextTask(getActiveDivision(state));
@@ -813,6 +856,7 @@ function initApp() {
       onNext: () => {
         clearChordCommitTimer();
         clearSequenceNextTimer();
+        clearAutoAdvanceTimer();
         heldTrainingVoices.clear();
         lastFeedback = { text: '', tone: 'neutral' };
         syncSessionHelixContext();
@@ -832,13 +876,17 @@ function initApp() {
         state.results = [];
         lastFeedback = { text: 'Statistik zurückgesetzt.', tone: 'info' };
         applyTrainingVisuals();
+        trainingPanel?.renderAnalytics(state.results);
         syncAll({ broadcast: true, persist: true, immediatePersist: true });
+      },
+      onOpenSettingsTab: () => {
+        layoutManager.setSideTab('training', { emit: true, revealSide: true });
       },
     });
   }
 
-  if (dataModalEl) {
-    dataModal = new DataModal(dataModalEl, state, {
+  if (tuningPaneEl) {
+    tuningPanel = new TuningPanel(tuningPaneEl, state, {
       onSaveCustomDivision: (division) => {
         const list = Array.isArray(state.tuning.customDivisions) ? state.tuning.customDivisions : [];
         const existingIdx = list.findIndex((item) => item.id === division.id);
@@ -858,6 +906,9 @@ function initApp() {
       },
       onActivateDivision: (divisionId) => {
         state.tuning.divisionId = divisionId;
+        if (state.tuning.divisionId === OVERTONE_DIVISION_ID) {
+          syncOvertoneRangeToState(state);
+        }
         syncSessionHelixContext();
         if (state.training.mode !== 'free') {
           session.nextTask(getActiveDivision(state));
@@ -877,6 +928,11 @@ function initApp() {
         }
         syncAll({ broadcast: true, persist: true, immediatePersist: true });
       },
+    });
+  }
+
+  if (dataModalEl) {
+    dataModal = new DataModal(dataModalEl, state, {
       onImportState: (importedState) => {
         applyFullState(importedState, { broadcast: true, immediatePersist: true });
       },
@@ -884,6 +940,7 @@ function initApp() {
         session.resetStats();
         state.results = [];
         applyTrainingVisuals();
+        trainingPanel?.renderAnalytics(state.results);
         syncAll({ broadcast: true, persist: true, immediatePersist: true });
       },
       onResetAll: () => {
@@ -1123,6 +1180,7 @@ function initApp() {
   function stopEverything({ broadcast = true } = {}) {
     clearChordCommitTimer();
     clearSequenceNextTimer();
+    clearAutoAdvanceTimer();
     heldTrainingVoices.clear();
     if (glideTimer !== null) {
       clearTimeout(glideTimer);
@@ -1415,6 +1473,12 @@ function initApp() {
 
   renderHeaderPills(state, syncChannel.transport, windowRole);
   renderTelemetry();
+
+  if (!windowRole.isPopout && 'serviceWorker' in navigator && window.location.protocol !== 'file:') {
+    navigator.serviceWorker.register('./sw.js').catch(() => {
+      // Service Worker optional (z. B. bei strikten Browser-Richtlinien)
+    });
+  }
 }
 
 initApp();

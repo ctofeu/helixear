@@ -1,3 +1,4 @@
+import { SOUND_PRESETS, applySoundPreset } from '../audio/presets.js';
 import { cutoffSliderToHz, hzToCutoffSlider } from './pitch-scope-math.js';
 
 function setText(el, text) {
@@ -16,6 +17,7 @@ export class DspPanel {
     this.els = {
       separateProfiles: root.querySelector('#ctrl-separate-profiles'),
       profileBtns: [...root.querySelectorAll('[data-profile-role]')],
+      soundPreset: root.querySelector('#ctrl-sound-preset'),
 
       waveform: root.querySelector('#ctrl-waveform'),
       subLevel: root.querySelector('#ctrl-sub-level'),
@@ -58,8 +60,27 @@ export class DspPanel {
       latencyHint: root.querySelector('#ctrl-latency-hint'),
     };
 
+    this._populatePresets();
     this._bindEvents();
     this.syncFromState(state);
+  }
+
+  _populatePresets() {
+    const selectEl = this.els.soundPreset;
+    if (!selectEl) {
+      return;
+    }
+    selectEl.replaceChildren();
+    const placeholder = document.createElement('option');
+    placeholder.value = '';
+    placeholder.textContent = 'Sound-Preset…';
+    selectEl.appendChild(placeholder);
+    for (const preset of SOUND_PRESETS) {
+      const opt = document.createElement('option');
+      opt.value = preset.id;
+      opt.textContent = preset.name;
+      selectEl.appendChild(opt);
+    }
   }
 
   _activeProfile() {
@@ -210,6 +231,18 @@ export class DspPanel {
         this.syncFromState(this.state);
       });
     }
+
+    this.els.soundPreset?.addEventListener('change', () => {
+      const presetId = this.els.soundPreset.value;
+      if (!presetId) {
+        return;
+      }
+      if (applySoundPreset(this._activeProfile(), presetId)) {
+        this.syncFromState(this.state);
+        this.onChange?.(this.state);
+      }
+      this.els.soundPreset.value = '';
+    });
 
     this.els.waveform?.addEventListener('change', () => {
       this._activeProfile().waveform = this.els.waveform.value;

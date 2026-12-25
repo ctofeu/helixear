@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   buildPopoutUrl,
   parseWindowRole,
+  resolveSideTab,
   resolveVisibleScreens,
 } from '../public/src/sync/layout-mode.js';
 
@@ -62,4 +63,12 @@ test('resolveVisibleScreens berechnet Sichtbarkeit für Split, Tabs, Pop-out und
       workspaceMode: 'single',
     },
   );
+});
+
+test('resolveSideTab validiert Seitenpanel-Tabs mit Fallback auf dsp', () => {
+  assert.equal(resolveSideTab('dsp'), 'dsp');
+  assert.equal(resolveSideTab('training'), 'training');
+  assert.equal(resolveSideTab('tuning'), 'tuning');
+  assert.equal(resolveSideTab('invalid'), 'dsp');
+  assert.equal(resolveSideTab(undefined), 'dsp');
 });

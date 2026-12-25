@@ -15,6 +15,13 @@ export function buildPopoutUrl(screen = 'dsp') {
   return `./?screen=${safeScreen}&popout=1`;
 }
 
+export function resolveSideTab(sideTab = 'dsp') {
+  if (sideTab === 'training' || sideTab === 'tuning') {
+    return sideTab;
+  }
+  return 'dsp';
+}
+
 export function resolveVisibleScreens({
   layoutMode = 'split',
   activeTab = 'spiral',

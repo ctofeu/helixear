@@ -1,5 +1,15 @@
 import { OVERTONE_DIVISION_ID, PRESET_DIVISIONS, formatCentsAsNote } from '../core/tuning.js';
-import { INTERVAL_CATALOG_12, buildScalePool } from '../training/generators.js';
+import { CHORD_CATALOG_12, INTERVAL_CATALOG_12, buildScalePool } from '../training/generators.js';
+import { computeTrainingBreakdown } from '../training/analytics.js';
+
+const MODE_LABELS = {
+  free: 'Free Play',
+  absolute: 'Absolutes Gehör',
+  relative: 'Relatives Gehör',
+  sequence: 'Sequenzen',
+  interval: 'Intervalle',
+  chord: 'Akkorde',
+};
 
 function isTwelveTet(division) {
   return division?.id === '12-tet' || (division?.isEdo && division?.stepsPerOctave === 12);
@@ -14,6 +24,7 @@ export class TrainingPanel {
     onNext,
     onResetAnchor,
     onResetStats,
+    onOpenSettingsTab,
   }) {
     this.root = root;
     this.state = state;
@@ -25,6 +36,7 @@ export class TrainingPanel {
     this.onNext = onNext;
     this.onResetAnchor = onResetAnchor;
     this.onResetStats = onResetStats;
+    this.onOpenSettingsTab = onOpenSettingsTab;
 
     this.els = {
       mode: root.querySelector('#ctrl-training-mode'),
@@ -33,12 +45,19 @@ export class TrainingPanel {
       btnReplayBase: root.querySelector('#btn-training-replay-base'),
       btnNext: root.querySelector('#btn-training-next'),
       btnResetAnchor: root.querySelector('#btn-training-anchor-reset'),
+      btnOpenSettings: root.querySelector('#btn-open-training-tab'),
       btnResetStats: root.querySelector('#btn-training-stats-reset'),
+      tabModeLabel: root.querySelector('#training-tab-mode-label'),
       neutrality: root.querySelector('#ctrl-neutrality-cents'),
       neutralityVal: root.querySelector('#val-neutrality-cents'),
       octaveEq: root.querySelector('#ctrl-octave-equivalent'),
       maxRetries: root.querySelector('#ctrl-max-retries'),
       retryBehavior: root.querySelector('#ctrl-retry-behavior'),
+      autoAdvance: root.querySelector('#ctrl-auto-advance'),
+      cfgAutoAdvanceDelayWrap: root.querySelector('#cfg-auto-advance-delay-wrap'),
+      autoAdvanceDelay: root.querySelector('#ctrl-auto-advance-delay'),
+      autoAdvanceDelayVal: root.querySelector('#val-auto-advance-delay'),
+      modeConfigHint: root.querySelector('#training-mode-config-hint'),
       modeConfig: root.querySelector('#training-mode-config'),
       cfgAbsoluteWrap: root.querySelector('#cfg-absolute-wrap'),
       absMin: root.querySelector('#ctrl-abs-min'),
@@ -47,6 +66,8 @@ export class TrainingPanel {
       intervalPlayback: root.querySelector('#ctrl-interval-playback'),
       cfgChordPlaybackWrap: root.querySelector('#cfg-chord-playback-wrap'),
       chordPlayback: root.querySelector('#ctrl-chord-playback'),
+      chordInversions: root.querySelector('#ctrl-chord-inversions'),
+      chordChips: root.querySelector('#ctrl-chord-chips'),
       cfgIntervalFilterWrap: root.querySelector('#cfg-interval-filter-wrap'),
       intervalDirection: root.querySelector('#ctrl-interval-direction'),
       minInterval: root.querySelector('#ctrl-min-interval'),
@@ -63,11 +84,14 @@ export class TrainingPanel {
       seqPenaltyVal: root.querySelector('#val-seq-penalty'),
       feedback: root.querySelector('#training-feedback'),
       stats: root.querySelector('#training-stats'),
+      analytics: root.querySelector('#training-analytics'),
     };
 
     this._renderIntervalChips();
+    this._renderChordChips();
     this._bindEvents();
     this.syncFromState(state);
+    this.renderAnalytics(state.results);
   }
 
   _renderIntervalChips() {
@@ -102,6 +126,37 @@ export class TrainingPanel {
     }
   }
 
+  _renderChordChips() {
+    const container = this.els.chordChips;
+    if (!container) {
+      return;
+    }
+    container.replaceChildren();
+    for (const item of CHORD_CATALOG_12) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'btn btn-compact chip-btn';
+      btn.dataset.chordName = item.name;
+      btn.title = item.name;
+      btn.textContent = item.short;
+      btn.addEventListener('click', () => {
+        const current = Array.isArray(this.state.training.allowedChordNames)
+          ? this.state.training.allowedChordNames.slice()
+          : [];
+        const idx = current.indexOf(item.name);
+        if (idx >= 0) {
+          current.splice(idx, 1);
+        } else {
+          current.push(item.name);
+        }
+        this.state.training.allowedChordNames = current;
+        this._syncChordChips();
+        this.onConfigChange?.(this.state, { regenerate: true });
+      });
+      container.appendChild(btn);
+    }
+  }
+
   _syncIntervalChips() {
     const container = this.els.intervalChips;
     if (!container) {
@@ -120,6 +175,24 @@ export class TrainingPanel {
     }
   }
 
+  _syncChordChips() {
+    const container = this.els.chordChips;
+    if (!container) {
+      return;
+    }
+    const allowed = Array.isArray(this.state.training.allowedChordNames)
+      ? this.state.training.allowedChordNames
+      : [];
+    const showChips = this.state.tuning?.divisionId !== OVERTONE_DIVISION_ID && isTwelveTet(this.division);
+    container.hidden = !showChips;
+    for (const btn of container.querySelectorAll('button[data-chord-name]')) {
+      const name = btn.dataset.chordName;
+      const isActive = allowed.includes(name);
+      btn.classList.toggle('is-active', isActive);
+      btn.setAttribute('aria-pressed', String(isActive));
+    }
+  }
+
   _bindEvents() {
     this.els.mode?.addEventListener('change', () => {
       this.state.training.mode = this.els.mode.value;
@@ -131,6 +204,7 @@ export class TrainingPanel {
     this.els.btnReplayBase?.addEventListener('click', () => this.onReplayBase?.());
     this.els.btnNext?.addEventListener('click', () => this.onNext?.());
     this.els.btnResetAnchor?.addEventListener('click', () => this.onResetAnchor?.());
+    this.els.btnOpenSettings?.addEventListener('click', () => this.onOpenSettingsTab?.());
     this.els.btnResetStats?.addEventListener('click', () => this.onResetStats?.());
 
     this.els.neutrality?.addEventListener('input', () => {
@@ -151,6 +225,18 @@ export class TrainingPanel {
 
     this.els.retryBehavior?.addEventListener('change', () => {
       this.state.training.retryExhaustedBehavior = this.els.retryBehavior.value;
+      this.onConfigChange?.(this.state, { regenerate: false });
+    });
+
+    this.els.autoAdvance?.addEventListener('change', () => {
+      this.state.training.autoAdvanceOnHit = this.els.autoAdvance.checked;
+      this.syncFromState(this.state);
+      this.onConfigChange?.(this.state, { regenerate: false });
+    });
+
+    this.els.autoAdvanceDelay?.addEventListener('input', () => {
+      this.state.training.autoAdvanceDelayMs = Number(this.els.autoAdvanceDelay.value);
+      this._updateLabels();
       this.onConfigChange?.(this.state, { regenerate: false });
     });
 
@@ -183,6 +269,11 @@ export class TrainingPanel {
     this.els.chordPlayback?.addEventListener('change', () => {
       this.state.training.chordPlayback = this.els.chordPlayback.value;
       this.syncFromState(this.state);
+      this.onConfigChange?.(this.state, { regenerate: true });
+    });
+
+    this.els.chordInversions?.addEventListener('change', () => {
+      this.state.training.chordAllowInversions = this.els.chordInversions.checked;
       this.onConfigChange?.(this.state, { regenerate: true });
     });
 
@@ -236,6 +327,9 @@ export class TrainingPanel {
     if (this.els.neutralityVal) {
       this.els.neutralityVal.textContent = `${this.state.training.neutralityCents}¢`;
     }
+    if (this.els.autoAdvanceDelayVal) {
+      this.els.autoAdvanceDelayVal.textContent = `${((this.state.training.autoAdvanceDelayMs ?? 900) / 1000).toFixed(2)} s`;
+    }
     if (this.els.seqTempoVal) {
       this.els.seqTempoVal.textContent = `${this.state.training.sequenceTempoBpm ?? 110} BPM`;
     }
@@ -247,6 +341,9 @@ export class TrainingPanel {
       this.els.btnReplayBase.textContent = penalty > 0
         ? `Basiston + Ziel (−${penalty.toFixed(2)})`
         : 'Basiston + Ziel';
+    }
+    if (this.els.tabModeLabel) {
+      this.els.tabModeLabel.textContent = `Aktiver Modus: ${MODE_LABELS[this.state.training.mode] ?? this.state.training.mode}`;
     }
   }
 
@@ -290,6 +387,7 @@ export class TrainingPanel {
     fillSelect(this.els.absMin, minLabel, nextState.training.absoluteMinCents);
     fillSelect(this.els.absMax, maxLabel, nextState.training.absoluteMaxCents);
     this._syncIntervalChips();
+    this._syncChordChips();
   }
 
   syncFromState(nextState) {
@@ -332,7 +430,19 @@ export class TrainingPanel {
     if (this.els.retryBehavior) {
       this.els.retryBehavior.value = t.retryExhaustedBehavior;
     }
+    if (this.els.autoAdvance) {
+      this.els.autoAdvance.checked = Boolean(t.autoAdvanceOnHit);
+    }
+    if (this.els.cfgAutoAdvanceDelayWrap) {
+      this.els.cfgAutoAdvanceDelayWrap.hidden = !t.autoAdvanceOnHit;
+    }
+    if (this.els.autoAdvanceDelay) {
+      this.els.autoAdvanceDelay.value = String(t.autoAdvanceDelayMs ?? 900);
+    }
 
+    if (this.els.modeConfigHint) {
+      this.els.modeConfigHint.hidden = inTraining;
+    }
     if (this.els.modeConfig) {
       this.els.modeConfig.hidden = !inTraining;
     }
@@ -350,6 +460,9 @@ export class TrainingPanel {
     }
     if (this.els.chordPlayback) {
       this.els.chordPlayback.value = t.chordPlayback ?? 'simultaneous';
+    }
+    if (this.els.chordInversions) {
+      this.els.chordInversions.checked = Boolean(t.chordAllowInversions);
     }
     if (this.els.cfgIntervalFilterWrap) {
       this.els.cfgIntervalFilterWrap.hidden = !(isRelative || isInterval || isSequence);
@@ -386,6 +499,7 @@ export class TrainingPanel {
     }
 
     this._syncIntervalChips();
+    this._syncChordChips();
     this._updateLabels();
   }
 
@@ -420,6 +534,67 @@ export class TrainingPanel {
         span.textContent = `${label}: ${val}`;
         this.els.stats.appendChild(span);
       }
+    }
+  }
+
+  renderAnalytics(history = []) {
+    const container = this.els.analytics;
+    if (!container) {
+      return;
+    }
+    const breakdown = computeTrainingBreakdown(history);
+    container.replaceChildren();
+
+    if (breakdown.total === 0) {
+      const empty = document.createElement('p');
+      empty.className = 'empty-note';
+      empty.textContent = 'Noch keine Trainings-Ergebnisse vorhanden.';
+      container.appendChild(empty);
+      return;
+    }
+
+    const modeTitle = document.createElement('h4');
+    modeTitle.className = 'analytics-section-title';
+    modeTitle.textContent = `Nach Modus (${breakdown.hits}/${breakdown.total}, Ø ${breakdown.avgScore.toFixed(2)})`;
+    const modeList = document.createElement('ul');
+    modeList.className = 'analytics-list';
+
+    for (const row of breakdown.byMode) {
+      const li = document.createElement('li');
+      li.className = 'analytics-row';
+      const name = document.createElement('strong');
+      name.textContent = row.label ?? row.key;
+      const meta = document.createElement('span');
+      meta.className = row.avgScore >= 0.35 ? 'tone-hit' : (row.avgScore < 0 ? 'tone-miss' : 'analytics-meta');
+      const errText = row.avgAbsErrorCents !== null ? ` · Δ ${row.avgAbsErrorCents.toFixed(1)}¢` : '';
+      meta.textContent = `${row.hits}/${row.count} (${Math.round(row.hitRate * 100)}%) · Ø ${row.avgScore.toFixed(2)}${errText}`;
+      li.append(name, meta);
+      modeList.appendChild(li);
+    }
+
+    container.append(modeTitle, modeList);
+
+    if (breakdown.byItem.length > 0) {
+      const itemTitle = document.createElement('h4');
+      itemTitle.className = 'analytics-section-title';
+      itemTitle.textContent = 'Größte Abweichungen / Schwächen';
+      const itemList = document.createElement('ul');
+      itemList.className = 'analytics-list';
+
+      for (const row of breakdown.byItem.slice(0, 8)) {
+        const li = document.createElement('li');
+        li.className = 'analytics-row';
+        const name = document.createElement('strong');
+        name.textContent = row.key;
+        const meta = document.createElement('span');
+        meta.className = row.avgScore >= 0.35 ? 'tone-hit' : (row.avgScore < 0 ? 'tone-miss' : 'analytics-meta');
+        const errText = row.avgAbsErrorCents !== null ? ` · Δ ${row.avgAbsErrorCents.toFixed(1)}¢` : '';
+        meta.textContent = `${row.hits}/${row.count} · Ø ${row.avgScore.toFixed(2)}${errText}`;
+        li.append(name, meta);
+        itemList.appendChild(li);
+      }
+
+      container.append(itemTitle, itemList);
     }
   }
 }

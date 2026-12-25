@@ -6,6 +6,7 @@ export const SCHEMA_VERSION = 1;
 
 const LAYOUT_MODES = new Set(['split', 'tabs', 'popout']);
 const ACTIVE_TABS = new Set(['spiral', 'dsp']);
+const SIDE_TABS = new Set(['dsp', 'training', 'tuning']);
 const TRAINING_MODES = new Set(['free', 'absolute', 'relative', 'sequence', 'interval', 'chord']);
 const RETRY_BEHAVIORS = new Set(['reveal', 'repeat', 'adaptive']);
 const INTERVAL_DIRECTIONS = new Set(['both', 'up', 'down']);
@@ -58,6 +59,7 @@ export function createDefaultState() {
     layout: {
       mode: 'split',
       activeTab: 'spiral',
+      sideTab: 'dsp',
     },
     tuning: {
       a4Hz: DEFAULT_A4_HZ,
@@ -111,6 +113,10 @@ export function createDefaultState() {
       allowedIntervalCents: [],
       intervalPlayback: 'sequential',
       chordPlayback: 'simultaneous',
+      allowedChordNames: [],
+      chordAllowInversions: false,
+      autoAdvanceOnHit: false,
+      autoAdvanceDelayMs: 900,
       sequenceInfinite: true,
       sequenceLength: 4,
       sequenceTempoBpm: 110,
@@ -224,6 +230,14 @@ export function migrateState(raw) {
     )].sort((a, b) => a - b)
     : [];
 
+  const allowedChordNames = Array.isArray(training.allowedChordNames)
+    ? [...new Set(
+      training.allowedChordNames
+        .map((v) => String(v ?? '').trim())
+        .filter(Boolean),
+    )]
+    : [];
+
   const latencyChoices = new Set(['interactive', 'balanced', 'playback']);
 
   const minCents = clamp(tuning.minCents, 1200, 8400, defaults.tuning.minCents);
@@ -238,6 +252,7 @@ export function migrateState(raw) {
     layout: {
       mode: pickEnum(layout.mode, LAYOUT_MODES, defaults.layout.mode),
       activeTab: pickEnum(layout.activeTab, ACTIVE_TABS, defaults.layout.activeTab),
+      sideTab: pickEnum(layout.sideTab, SIDE_TABS, defaults.layout.sideTab),
     },
     tuning: {
       a4Hz: clamp(tuning.a4Hz, 380, 500, defaults.tuning.a4Hz),
@@ -307,6 +322,14 @@ export function migrateState(raw) {
       allowedIntervalCents,
       intervalPlayback: pickEnum(training.intervalPlayback, INTERVAL_PLAYBACKS, defaults.training.intervalPlayback),
       chordPlayback: pickEnum(training.chordPlayback, CHORD_PLAYBACKS, defaults.training.chordPlayback),
+      allowedChordNames,
+      chordAllowInversions: typeof training.chordAllowInversions === 'boolean'
+        ? training.chordAllowInversions
+        : defaults.training.chordAllowInversions,
+      autoAdvanceOnHit: typeof training.autoAdvanceOnHit === 'boolean'
+        ? training.autoAdvanceOnHit
+        : defaults.training.autoAdvanceOnHit,
+      autoAdvanceDelayMs: Math.round(clamp(training.autoAdvanceDelayMs, 250, 3000, defaults.training.autoAdvanceDelayMs)),
       sequenceInfinite: typeof training.sequenceInfinite === 'boolean'
         ? training.sequenceInfinite
         : defaults.training.sequenceInfinite,

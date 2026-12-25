@@ -10,6 +10,7 @@
       content="Browserbasiertes Spiral-Instrument und Gehörtraining (Zero-Config, Web Audio API)."
     />
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+    <link rel="manifest" href="./manifest.webmanifest" />
     <link rel="stylesheet" href="./styles/main.css" />
   </head>
   <body>
@@ -18,7 +19,7 @@
         <span class="brand-mark" aria-hidden="true">◎</span>
         <div>
           <h1>HelixEar</h1>
-          <p class="brand-sub">Spiral-Instrument &amp; Gehörtraining (V1)</p>
+          <p class="brand-sub">Spiral-Instrument &amp; Gehörtraining (V1.1)</p>
         </div>
       </div>
       <div class="header-right">
@@ -36,7 +37,7 @@
         </div>
 
         <button type="button" class="btn btn-compact" id="btn-open-share-modal">Teilen / QR</button>
-        <button type="button" class="btn btn-compact" id="btn-open-data-modal">Daten &amp; Teilungen</button>
+        <button type="button" class="btn btn-compact" id="btn-open-data-modal">Daten / JSON</button>
 
         <div class="status-pills" id="core-status" aria-live="polite">
           <span class="pill">Initialisiere Kern…</span>
@@ -49,7 +50,7 @@
         Spiral-Screen
       </button>
       <button type="button" class="btn tab-btn" role="tab" data-tab-target="dsp" aria-selected="false">
-        Sound / DSP-Screen
+        Sound / Training / Teilungen
       </button>
     </nav>
 
@@ -77,108 +78,10 @@
                 <button type="button" class="btn btn-compact" id="btn-training-replay-base" hidden>Basiston + Ziel</button>
                 <button type="button" class="btn btn-compact" id="btn-training-next">Nächste Aufgabe</button>
                 <button type="button" class="btn btn-compact" id="btn-training-anchor-reset" hidden>Anker löschen</button>
-                <button type="button" class="btn btn-compact" id="btn-training-stats-reset">Statistik reset</button>
+                <button type="button" class="btn btn-compact" id="btn-open-training-tab" title="Trainings-Einstellungen & Auswertung öffnen">⚙ Einstellungen</button>
               </div>
               <div class="training-stats" id="training-stats"></div>
             </div>
-
-            <div class="training-config-row">
-              <label class="field field-compact">
-                <span>Neutralität: <strong id="val-neutrality-cents">100¢</strong></span>
-                <input id="ctrl-neutrality-cents" type="range" min="20" max="250" step="5" value="100" />
-              </label>
-              <label class="toggle">
-                <input id="ctrl-octave-equivalent" type="checkbox" />
-                <span>Oktaväquivalenz</span>
-              </label>
-              <label class="field">
-                <span>Retries</span>
-                <input id="ctrl-max-retries" type="number" min="0" max="5" step="1" value="1" />
-              </label>
-              <label class="field">
-                <span>Nach Retries</span>
-                <select id="ctrl-retry-behavior">
-                  <option value="reveal" selected>Lösung zeigen</option>
-                  <option value="repeat">Wiederholen</option>
-                  <option value="adaptive">Adaptiv</option>
-                </select>
-              </label>
-            </div>
-
-            <div class="training-mode-config" id="training-mode-config" hidden>
-              <div class="training-config-row" id="cfg-absolute-wrap" hidden>
-                <label class="field">
-                  <span>Bereich von</span>
-                  <select id="ctrl-abs-min"></select>
-                </label>
-                <label class="field">
-                  <span>Bereich bis</span>
-                  <select id="ctrl-abs-max"></select>
-                </label>
-              </div>
-
-              <div class="training-config-row" id="cfg-interval-playback-wrap" hidden>
-                <label class="field">
-                  <span>Wiedergabe</span>
-                  <select id="ctrl-interval-playback">
-                    <option value="sequential" selected>Nacheinander (geordnet)</option>
-                    <option value="simultaneous">Gleichzeitig (relativ)</option>
-                  </select>
-                </label>
-              </div>
-
-              <div class="training-config-row" id="cfg-chord-playback-wrap" hidden>
-                <label class="field">
-                  <span>Wiedergabe</span>
-                  <select id="ctrl-chord-playback">
-                    <option value="simultaneous" selected>Gleichzeitig (relativ)</option>
-                    <option value="arpeggio">Nacheinander (geordnet)</option>
-                  </select>
-                </label>
-              </div>
-
-              <div class="training-filter-group" id="cfg-interval-filter-wrap" hidden>
-                <div class="training-config-row">
-                  <label class="field">
-                    <span>Richtung</span>
-                    <select id="ctrl-interval-direction">
-                      <option value="both" selected>Beide</option>
-                      <option value="up">Aufwärts</option>
-                      <option value="down">Abwärts</option>
-                    </select>
-                  </label>
-                  <label class="field">
-                    <span>Min (¢)</span>
-                    <input id="ctrl-min-interval" type="number" min="0" max="2400" step="50" value="100" />
-                  </label>
-                  <label class="field">
-                    <span>Max (¢)</span>
-                    <input id="ctrl-max-interval" type="number" min="0" max="3600" step="50" value="1200" />
-                  </label>
-                </div>
-                <div class="interval-chips" id="ctrl-interval-chips" aria-label="Erlaubte Intervalle"></div>
-              </div>
-
-              <div class="training-config-row" id="cfg-sequence-wrap" hidden>
-                <label class="toggle">
-                  <input id="ctrl-seq-infinite" type="checkbox" checked />
-                  <span>Endlos-Sequenz</span>
-                </label>
-                <label class="field" id="cfg-seq-length-wrap" hidden>
-                  <span>Länge</span>
-                  <input id="ctrl-seq-length" type="number" min="2" max="8" step="1" value="4" />
-                </label>
-                <label class="field field-compact">
-                  <span>Tempo: <strong id="val-seq-tempo">110 BPM</strong></span>
-                  <input id="ctrl-seq-tempo" type="range" min="40" max="240" step="5" value="110" />
-                </label>
-                <label class="field field-compact" id="cfg-seq-penalty-wrap">
-                  <span>Basiston-Strafe: <strong id="val-seq-penalty">−0.20</strong></span>
-                  <input id="ctrl-seq-penalty" type="range" min="0" max="100" step="5" value="20" />
-                </label>
-              </div>
-            </div>
-
             <div class="training-feedback" id="training-feedback" data-tone="neutral" aria-live="polite"></div>
           </div>
 
@@ -312,12 +215,43 @@
         </div>
       </section>
 
-      <section class="panel" id="dsp-screen" aria-labelledby="dsp-title">
-        <header class="panel-header">
-          <h2 id="dsp-title">Sound / DSP-Screen</h2>
-          <span class="panel-tag">Schritt 4 aktiv · Echtzeit-Tonkurve</span>
+      <section class="panel" id="dsp-screen" aria-label="Werkzeug-Panel">
+        <header class="panel-header side-panel-header">
+          <div class="side-tab-bar" id="side-tab-bar" role="tablist" aria-label="Seitenansicht">
+            <button
+              type="button"
+              class="btn btn-compact side-tab-btn is-active"
+              role="tab"
+              data-side-tab="dsp"
+              aria-selected="true"
+              aria-controls="side-pane-dsp"
+            >
+              Sound / DSP
+            </button>
+            <button
+              type="button"
+              class="btn btn-compact side-tab-btn"
+              role="tab"
+              data-side-tab="training"
+              aria-selected="false"
+              aria-controls="side-pane-training"
+            >
+              Gehörtraining
+            </button>
+            <button
+              type="button"
+              class="btn btn-compact side-tab-btn"
+              role="tab"
+              data-side-tab="tuning"
+              aria-selected="false"
+              aria-controls="side-pane-tuning"
+            >
+              Teilungen
+            </button>
+          </div>
         </header>
-        <div class="panel-body dsp-panel-body">
+
+        <div class="panel-body side-pane dsp-panel-body" id="side-pane-dsp" data-side-pane="dsp" role="tabpanel">
           <div class="scope-card" aria-label="Echtzeit-Frequenzkurve">
             <div class="scope-header">
               <div class="scope-title-group">
@@ -366,9 +300,16 @@
           </div>
 
           <div class="dsp-profile-bar">
-            <div class="segmented" role="group" aria-label="Synth-Profil bearbeiten">
-              <button type="button" class="btn btn-compact is-active" data-profile-role="answer">Antwort-Profil</button>
-              <button type="button" class="btn btn-compact" data-profile-role="prompt" disabled>Vorgabe-Profil</button>
+            <div class="control-row">
+              <div class="segmented" role="group" aria-label="Synth-Profil bearbeiten">
+                <button type="button" class="btn btn-compact is-active" data-profile-role="answer">Antwort-Profil</button>
+                <button type="button" class="btn btn-compact" data-profile-role="prompt" disabled>Vorgabe-Profil</button>
+              </div>
+              <label class="field preset-select-wrap">
+                <select id="ctrl-sound-preset" aria-label="Sound-Preset anwenden">
+                  <option value="">Sound-Preset…</option>
+                </select>
+              </label>
             </div>
             <label class="toggle">
               <input id="ctrl-separate-profiles" type="checkbox" />
@@ -484,17 +425,7 @@
             </fieldset>
 
             <fieldset class="dsp-group">
-              <legend>Tuning &amp; Master-Audio</legend>
-              <div class="param-row">
-                <label class="field">
-                  <span>A4 (Hz)</span>
-                  <input id="ctrl-a4-hz" type="number" min="380" max="500" step="0.5" value="440" />
-                </label>
-                <label class="field field-grow">
-                  <span>Micro-Offset: <strong id="val-micro-offset">+0¢</strong></span>
-                  <input id="ctrl-micro-offset" type="range" min="-50" max="50" value="0" />
-                </label>
-              </div>
+              <legend>Master-Audio</legend>
               <div class="param-row">
                 <label class="field field-grow">
                   <span>Master-Gain: <strong id="val-master-gain">75 %</strong></span>
@@ -519,14 +450,220 @@
                   <span>Limiter</span>
                 </label>
               </div>
+              <p class="modal-hint">Kammerton (A4) und Micro-Offset findest du im Tab <strong>Teilungen</strong>.</p>
             </fieldset>
           </div>
+        </div>
+
+        <div class="panel-body side-pane training-settings-body" id="side-pane-training" data-side-pane="training" role="tabpanel" hidden>
+          <div class="side-pane-header-row">
+            <span class="modal-hint" id="training-tab-mode-label">Aktiver Modus: Free Play</span>
+            <button type="button" class="btn btn-compact" id="btn-training-stats-reset">Statistik reset</button>
+          </div>
+
+          <fieldset class="dsp-group">
+            <legend>Bewertung &amp; Ablauf</legend>
+            <div class="training-config-row">
+              <label class="field field-compact">
+                <span>Neutralität: <strong id="val-neutrality-cents">100¢</strong></span>
+                <input id="ctrl-neutrality-cents" type="range" min="20" max="250" step="5" value="100" />
+              </label>
+              <label class="toggle">
+                <input id="ctrl-octave-equivalent" type="checkbox" />
+                <span>Oktaväquivalenz</span>
+              </label>
+              <label class="field">
+                <span>Retries</span>
+                <input id="ctrl-max-retries" type="number" min="0" max="5" step="1" value="1" />
+              </label>
+              <label class="field">
+                <span>Nach Retries</span>
+                <select id="ctrl-retry-behavior">
+                  <option value="reveal" selected>Lösung zeigen</option>
+                  <option value="repeat">Wiederholen</option>
+                  <option value="adaptive">Adaptiv</option>
+                </select>
+              </label>
+            </div>
+            <div class="training-config-row">
+              <label class="toggle">
+                <input id="ctrl-auto-advance" type="checkbox" />
+                <span>Auto-Weiter nach Treffer</span>
+              </label>
+              <label class="field field-compact" id="cfg-auto-advance-delay-wrap" hidden>
+                <span>Pause: <strong id="val-auto-advance-delay">0.9 s</strong></span>
+                <input id="ctrl-auto-advance-delay" type="range" min="250" max="3000" step="50" value="900" />
+              </label>
+            </div>
+          </fieldset>
+
+          <fieldset class="dsp-group">
+            <legend>Modus-Optionen &amp; Filter</legend>
+            <p class="modal-hint" id="training-mode-config-hint">
+              Wähle im Spiral-Screen einen Trainingsmodus, um modus-spezifische Filter einzustellen.
+            </p>
+            <div class="training-mode-config" id="training-mode-config">
+              <div class="training-config-row" id="cfg-absolute-wrap" hidden>
+                <label class="field">
+                  <span>Bereich von</span>
+                  <select id="ctrl-abs-min"></select>
+                </label>
+                <label class="field">
+                  <span>Bereich bis</span>
+                  <select id="ctrl-abs-max"></select>
+                </label>
+              </div>
+
+              <div class="training-config-row" id="cfg-interval-playback-wrap" hidden>
+                <label class="field">
+                  <span>Wiedergabe</span>
+                  <select id="ctrl-interval-playback">
+                    <option value="sequential" selected>Nacheinander (geordnet)</option>
+                    <option value="simultaneous">Gleichzeitig (relativ)</option>
+                  </select>
+                </label>
+              </div>
+
+              <div class="training-filter-group" id="cfg-chord-playback-wrap" hidden>
+                <div class="training-config-row">
+                  <label class="field">
+                    <span>Wiedergabe</span>
+                    <select id="ctrl-chord-playback">
+                      <option value="simultaneous" selected>Gleichzeitig (relativ)</option>
+                      <option value="arpeggio">Nacheinander (geordnet)</option>
+                    </select>
+                  </label>
+                  <label class="toggle">
+                    <input id="ctrl-chord-inversions" type="checkbox" />
+                    <span>Umkehrungen erlauben</span>
+                  </label>
+                </div>
+                <div class="interval-chips" id="ctrl-chord-chips" aria-label="Erlaubte Akkordtypen"></div>
+              </div>
+
+              <div class="training-filter-group" id="cfg-interval-filter-wrap" hidden>
+                <div class="training-config-row">
+                  <label class="field">
+                    <span>Richtung</span>
+                    <select id="ctrl-interval-direction">
+                      <option value="both" selected>Beide</option>
+                      <option value="up">Aufwärts</option>
+                      <option value="down">Abwärts</option>
+                    </select>
+                  </label>
+                  <label class="field">
+                    <span>Min (¢)</span>
+                    <input id="ctrl-min-interval" type="number" min="0" max="2400" step="50" value="100" />
+                  </label>
+                  <label class="field">
+                    <span>Max (¢)</span>
+                    <input id="ctrl-max-interval" type="number" min="0" max="3600" step="50" value="1200" />
+                  </label>
+                </div>
+                <div class="interval-chips" id="ctrl-interval-chips" aria-label="Erlaubte Intervalle"></div>
+              </div>
+
+              <div class="training-config-row" id="cfg-sequence-wrap" hidden>
+                <label class="toggle">
+                  <input id="ctrl-seq-infinite" type="checkbox" checked />
+                  <span>Endlos-Sequenz</span>
+                </label>
+                <label class="field" id="cfg-seq-length-wrap" hidden>
+                  <span>Länge</span>
+                  <input id="ctrl-seq-length" type="number" min="2" max="8" step="1" value="4" />
+                </label>
+                <label class="field field-compact">
+                  <span>Tempo: <strong id="val-seq-tempo">110 BPM</strong></span>
+                  <input id="ctrl-seq-tempo" type="range" min="40" max="240" step="5" value="110" />
+                </label>
+                <label class="field field-compact" id="cfg-seq-penalty-wrap">
+                  <span>Basiston-Strafe: <strong id="val-seq-penalty">−0.20</strong></span>
+                  <input id="ctrl-seq-penalty" type="range" min="0" max="100" step="5" value="20" />
+                </label>
+              </div>
+            </div>
+          </fieldset>
+
+          <fieldset class="dsp-group">
+            <legend>Auswertung &amp; Schwächen</legend>
+            <div id="training-analytics" class="analytics-grid">
+              <p class="empty-note">Noch keine Trainings-Ergebnisse vorhanden.</p>
+            </div>
+          </fieldset>
+        </div>
+
+        <div class="panel-body side-pane tuning-tab-body" id="side-pane-tuning" data-side-pane="tuning" role="tabpanel" hidden>
+          <div class="training-feedback" id="tuning-tab-notice" data-tone="info" hidden aria-live="polite"></div>
+
+          <fieldset class="dsp-group">
+            <legend>Stimmung &amp; Referenz</legend>
+            <div class="param-row">
+              <label class="field field-grow">
+                <span>Aktive Teilung</span>
+                <select id="ctrl-tuning-division"></select>
+              </label>
+              <label class="field">
+                <span>A4 (Hz)</span>
+                <input id="ctrl-a4-hz" type="number" min="380" max="500" step="0.5" value="440" />
+              </label>
+            </div>
+            <div class="param-row">
+              <label class="field field-grow">
+                <span>Micro-Offset: <strong id="val-micro-offset">+0¢</strong></span>
+                <input id="ctrl-micro-offset" type="range" min="-50" max="50" value="0" />
+              </label>
+            </div>
+          </fieldset>
+
+          <fieldset class="dsp-group">
+            <legend>Eigene Oktavteilung erstellen</legend>
+            <div class="control-row">
+              <button type="button" class="btn btn-compact" data-division-template="31-tet">Vorlage: 31-TET</button>
+              <button type="button" class="btn btn-compact" data-division-template="just-intonation">Vorlage: Reine Stimmung (JI)</button>
+              <button type="button" class="btn btn-compact" data-division-template="pentatonic">Vorlage: Pentatonik (5)</button>
+            </div>
+            <div class="param-row">
+              <label class="field field-grow">
+                <span>Name</span>
+                <input id="div-name" type="text" placeholder="z. B. Reine Stimmung (JI)" />
+              </label>
+              <label class="field">
+                <span>Typ</span>
+                <select id="div-kind">
+                  <option value="cents" selected>Cent-Werte</option>
+                  <option value="edo">Gleichmäßig (EDO)</option>
+                </select>
+              </label>
+            </div>
+            <div class="param-row" id="div-edo-row" hidden>
+              <label class="field">
+                <span>Schritte pro Oktave (1–72)</span>
+                <input id="div-edo-steps" type="number" min="1" max="72" step="1" value="31" />
+              </label>
+            </div>
+            <div class="param-row" id="div-cents-row">
+              <label class="field field-grow">
+                <span>Cent-Werte in [0, 1200), kommagetrennt</span>
+                <textarea id="div-cents" rows="2" placeholder="0, 203.9, 386.3, 498.0, 702.0, 884.4, 1088.3"></textarea>
+              </label>
+            </div>
+            <div class="param-row" id="div-labels-row">
+              <label class="field field-grow">
+                <span>Labels (optional, kommagetrennt)</span>
+                <input id="div-labels" type="text" placeholder="1/1, 9/8, 5/4, 4/3, 3/2, 5/3, 15/8" />
+              </label>
+            </div>
+            <div class="control-row">
+              <button type="button" class="btn btn-primary btn-compact" id="btn-save-division">Speichern &amp; aktivieren</button>
+            </div>
+            <ul class="item-list" id="custom-division-list"></ul>
+          </fieldset>
         </div>
       </section>
     </main>
 
     <footer class="app-footer">
-      <span>HelixEar V1 · Zero-Dependency Web Audio App (ohne Tracking/Cookies)</span>
+      <span>HelixEar V1.1 · Zero-Dependency Web Audio App (ohne Tracking/Cookies)</span>
       <nav class="footer-links" aria-label="Rechtliches">
         <a href="./legal/datenschutz.html">Datenschutzerklärung</a>
         <a href="./legal/impressum.html" rel="nofollow">Impressum</a>
@@ -535,7 +672,7 @@
 
     <dialog id="data-modal" class="data-modal" aria-labelledby="data-modal-title">
       <div class="modal-header">
-        <h2 id="data-modal-title">Daten, JSON &amp; Eigene Teilungen</h2>
+        <h2 id="data-modal-title">Daten, JSON &amp; Ergebnis-Historie</h2>
         <button type="button" class="btn btn-compact" id="btn-close-data-modal" aria-label="Schließen">Schließen</button>
       </div>
 
@@ -543,54 +680,11 @@
         <div class="training-feedback" id="data-modal-notice" data-tone="info" hidden aria-live="polite"></div>
 
         <fieldset class="dsp-group">
-          <legend>Eigene Oktavteilung erstellen</legend>
-          <div class="control-row">
-            <button type="button" class="btn btn-compact" data-division-template="31-tet">Vorlage: 31-TET</button>
-            <button type="button" class="btn btn-compact" data-division-template="just-intonation">Vorlage: Reine Stimmung (JI)</button>
-            <button type="button" class="btn btn-compact" data-division-template="pentatonic">Vorlage: Pentatonik (5)</button>
-          </div>
-          <div class="param-row">
-            <label class="field field-grow">
-              <span>Name</span>
-              <input id="div-name" type="text" placeholder="z. B. Reine Stimmung (JI)" />
-            </label>
-            <label class="field">
-              <span>Typ</span>
-              <select id="div-kind">
-                <option value="cents" selected>Cent-Werte</option>
-                <option value="edo">Gleichmäßig (EDO)</option>
-              </select>
-            </label>
-          </div>
-          <div class="param-row" id="div-edo-row" hidden>
-            <label class="field">
-              <span>Schritte pro Oktave (1–72)</span>
-              <input id="div-edo-steps" type="number" min="1" max="72" step="1" value="31" />
-            </label>
-          </div>
-          <div class="param-row" id="div-cents-row">
-            <label class="field field-grow">
-              <span>Cent-Werte in [0, 1200), kommagetrennt</span>
-              <textarea id="div-cents" rows="2" placeholder="0, 203.9, 386.3, 498.0, 702.0, 884.4, 1088.3"></textarea>
-            </label>
-          </div>
-          <div class="param-row" id="div-labels-row">
-            <label class="field field-grow">
-              <span>Labels (optional, kommagetrennt)</span>
-              <input id="div-labels" type="text" placeholder="1/1, 9/8, 5/4, 4/3, 3/2, 5/3, 15/8" />
-            </label>
-          </div>
-          <div class="control-row">
-            <button type="button" class="btn btn-primary btn-compact" id="btn-save-division">Speichern &amp; aktivieren</button>
-          </div>
-          <ul class="item-list" id="custom-division-list"></ul>
-        </fieldset>
-
-        <fieldset class="dsp-group">
           <legend>JSON-Export / -Import &amp; Reset</legend>
           <p class="modal-hint">
             Konfigurationen, eigene Teilungen und Trainings-Ergebnisse werden automatisch lokal im Browser
             (<code>localStorage</code>) gespeichert und lassen sich versioniert (Schema v1) als JSON sichern.
+            Den Editor für eigene Teilungen findest du direkt im Tab <strong>Teilungen</strong>.
           </p>
           <div class="control-row">
             <button type="button" class="btn btn-primary btn-compact" id="btn-export-json">JSON exportieren</button>

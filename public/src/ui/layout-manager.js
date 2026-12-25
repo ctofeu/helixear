@@ -1,4 +1,4 @@
-import { buildPopoutUrl, resolveVisibleScreens } from '../sync/layout-mode.js';
+import { buildPopoutUrl, resolveSideTab, resolveVisibleScreens } from '../sync/layout-mode.js';
 
 export class LayoutManager {
   constructor({
@@ -8,6 +8,7 @@ export class LayoutManager {
     layoutControlsEl,
     popoutControlsEl,
     tabBarEl,
+    sideTabBarEl = null,
     btnOpenPopout,
     popoutHintEl,
     btnClosePopout,
@@ -22,6 +23,7 @@ export class LayoutManager {
     this.layoutControlsEl = layoutControlsEl;
     this.popoutControlsEl = popoutControlsEl;
     this.tabBarEl = tabBarEl;
+    this.sideTabBarEl = sideTabBarEl;
     this.btnOpenPopout = btnOpenPopout;
     this.popoutHintEl = popoutHintEl;
     this.btnClosePopout = btnClosePopout;
@@ -34,6 +36,8 @@ export class LayoutManager {
     this.peerConnected = false;
     this.modeButtons = [...(layoutControlsEl?.querySelectorAll('[data-layout-mode]') ?? [])];
     this.tabButtons = [...(tabBarEl?.querySelectorAll('[data-tab-target]') ?? [])];
+    this.sideTabButtons = [...(sideTabBarEl?.querySelectorAll('[data-side-tab]') ?? [])];
+    this.sidePanes = [...(dspScreenEl?.querySelectorAll('[data-side-pane]') ?? [])];
 
     this._bindEvents();
     this.apply();
@@ -70,6 +74,15 @@ export class LayoutManager {
       });
     }
 
+    for (const btn of this.sideTabButtons) {
+      btn.addEventListener('click', () => {
+        const nextSideTab = btn.dataset.sideTab;
+        if (nextSideTab) {
+          this.setSideTab(nextSideTab, { emit: true });
+        }
+      });
+    }
+
     this.btnOpenPopout?.addEventListener('click', () => {
       this.openPopout();
     });
@@ -77,6 +90,27 @@ export class LayoutManager {
     this.btnClosePopout?.addEventListener('click', () => {
       window.close();
     });
+  }
+
+  setSideTab(tabName, { emit = true, revealSide = false } = {}) {
+    const resolvedTab = resolveSideTab(tabName);
+    let changed = this.state.layout.sideTab !== resolvedTab;
+    this.state.layout.sideTab = resolvedTab;
+
+    if (revealSide && !this.windowRole.isPopout) {
+      if (this.state.layout.mode === 'tabs' && this.state.layout.activeTab !== 'dsp') {
+        this.state.layout.activeTab = 'dsp';
+        changed = true;
+      } else if (this.state.layout.mode === 'popout') {
+        this.state.layout.mode = 'split';
+        changed = true;
+      }
+    }
+
+    this.apply();
+    if (emit && changed) {
+      this.onLayoutChange?.(this.state);
+    }
   }
 
   openPopout() {
@@ -169,6 +203,16 @@ export class LayoutManager {
       const active = btn.dataset.tabTarget === this.state.layout.activeTab;
       btn.classList.toggle('is-active', active);
       btn.setAttribute('aria-selected', String(active));
+    }
+
+    const activeSideTab = resolveSideTab(this.state.layout.sideTab);
+    for (const btn of this.sideTabButtons) {
+      const active = btn.dataset.sideTab === activeSideTab;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-selected', String(active));
+    }
+    for (const pane of this.sidePanes) {
+      pane.hidden = pane.dataset.sidePane !== activeSideTab;
     }
 
     if (!this.windowRole.isPopout && this.state.layout.mode !== 'popout' && !this.peerConnected) {
