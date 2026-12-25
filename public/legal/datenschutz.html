@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#0c1017" />
+    <title>Datenschutzerklärung — HelixEar</title>
+    <link rel="icon" type="image/svg+xml" href="../favicon.svg" />
+    <link rel="stylesheet" href="../styles/main.css" />
+  </head>
+  <body>
+    <header class="app-header">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">◎</span>
+        <div>
+          <h1>HelixEar</h1>
+          <p class="brand-sub">Datenschutzerklärung</p>
+        </div>
+      </div>
+      <a class="btn btn-compact" href="../index.html">← Zurück zur App</a>
+    </header>
+
+    <main class="legal-main">
+      <article class="legal-card">
+        <h2>Datenschutzerklärung (HelixEar V1)</h2>
+
+        <section>
+          <h3>1. Grundsatz: Lokale Verarbeitung</h3>
+          <p>
+            HelixEar ist eine rein clientseitige Browser-Anwendung auf Basis der Web Audio API.
+            Sämtliche Tonberechnungen, Audio-Synthesen und Gehörtrainings-Auswertungen finden
+            ausschließlich lokal auf deinem Endgerät statt. Es existiert kein eigenes Backend
+            und es werden keine eigenen Nutzungs- oder Telemetriedaten erhoben.
+          </p>
+        </section>
+
+        <section>
+          <h3>2. Hosting über GitHub Pages</h3>
+          <p>
+            Diese Anwendung wird statisch über GitHub Pages (GitHub Inc., USA) bereitgestellt.
+            Beim Aufruf der Website werden durch den Hoster technisch notwendige Verbindungsdaten
+            (z. B. IP-Adresse, Zeitpunkt des Abrufs, Browser-Typ, abgerufene Datei) in Server-Logs
+            verarbeitet, um die Auslieferung und Sicherheit des Betriebs zu gewährleisten.
+          </p>
+        </section>
+
+        <section>
+          <h3>3. Lokale Speicherung im Browser (kein Tracking, keine Cookies)</h3>
+          <p>
+            HelixEar setzt in V1 keine Cookies und bindet keine Drittanbieter-Tracker,
+            Analyse-Dienste oder externen Web-Fonts ein.
+          </p>
+          <ul>
+            <li>
+              <strong><code>localStorage</code> (Schlüssel <code>helixear:state:v1</code>):</strong>
+              speichert freiwillig deine Einstellungen, Klangprofile, eigene Oktavteilungen und
+              Trainings-Ergebnisse ausschließlich lokal im Browser. Über <em>Daten &amp; Teilungen →
+              Werkseinstellungen</em> lassen sich diese Daten jederzeit vollständig löschen.
+            </li>
+            <li>
+              <strong>Fenster-Synchronisation:</strong>
+              Im Pop-out-Modus kommunizieren geöffnete HelixEar-Fenster ausschließlich lokal über
+              <code>BroadcastChannel</code> (mit <code>localStorage</code>-Schlüssel
+              <code>helixear:sync:msg</code> als Fallback). Es werden dabei keine Daten über das
+              Netzwerk übertragen.
+            </li>
+            <li>
+              <strong>JSON-Export / -Import:</strong>
+              Exportierte JSON-Dateien verbleiben ausschließlich auf deinem Gerät und werden nur
+              durch deine bewusste Auswahl erneut lokal eingelesen.
+            </li>
+          </ul>
+        </section>
+
+        <section>
+          <h3>4. Deine Rechte &amp; Kontakt</h3>
+          <p>
+            Da HelixEar selbst keine personenbezogenen Daten auf eigenen Servern speichert, kannst
+            du alle lokal abgelegten Informationen direkt in deinem Browser einsehen, exportieren
+            oder löschen. Kontaktangaben zum Verantwortlichen findest du im
+            <a href="./impressum.html">Impressum</a>.
+          </p>
+        </section>
+      </article>
+    </main>
+
+    <footer class="app-footer">
+      <span>HelixEar V1 · Ohne Cookies, Tracker oder externe Fonts</span>
+      <nav class="footer-links" aria-label="Rechtliches">
+        <a href="../index.html">App</a>
+        <a href="./impressum.html">Impressum</a>
+      </nav>
+    </footer>
+  </body>
+</html>

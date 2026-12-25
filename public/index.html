@@ -3,11 +3,13 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#0c1017" />
     <title>HelixEar — Spiral-Instrument &amp; Gehörtraining</title>
     <meta
       name="description"
       content="Browserbasiertes Spiral-Instrument und Gehörtraining (Zero-Config, Web Audio API)."
     />
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
     <link rel="stylesheet" href="./styles/main.css" />
   </head>
   <body>
@@ -149,6 +151,7 @@
           <div class="spiral-stage">
             <canvas
               id="spiral-canvas"
+              tabindex="0"
               aria-label="Interaktive Tonhöhen-Spirale: Im Uhrzeigersinn höhere Tonhöhe, radial von innen nach außen Klangmodulation"
             ></canvas>
           </div>
@@ -373,9 +376,10 @@
     </main>
 
     <footer class="app-footer">
-      <span>HelixEar V1 · Lokales Zero-Dependency-Gerüst (ohne Tracking/Cookies)</span>
-      <nav aria-label="Rechtliches">
-        <span class="footer-note">Datenschutz &amp; Impressum folgen in Schritt 8</span>
+      <span>HelixEar V1 · Zero-Dependency Web Audio App (ohne Tracking/Cookies)</span>
+      <nav class="footer-links" aria-label="Rechtliches">
+        <a href="./legal/datenschutz.html">Datenschutzerklärung</a>
+        <a href="./legal/impressum.html">Impressum</a>
       </nav>
     </footer>
 

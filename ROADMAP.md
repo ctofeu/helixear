@@ -36,7 +36,7 @@
   - Automatisches Speichern/Laden über `localStorage`
   - JSON-Export & -Import inkl. Schema-Validierung/Migration für Konfigurationen, eigene Teilungen und Ergebnisse
   - Editor für eigene Oktavteilungen und Ergebnis-Übersicht
-- [ ] **Schritt 8 — Rechtliches, Barrierefreiheit, Feinschliff & Rollout-Check**
+- [x] **Schritt 8 — Rechtliches, Barrierefreiheit, Feinschliff & Rollout-Check**
   - Datenschutz- & Impressum-Seiten (ohne Tracker/Drittanbieter-Ressourcen) inkl. Footer-Links
   - Touch-, Tastatur- und Kontrast-/Barrierefreiheitsprüfung
   - Finale Prüfung für GitHub Pages (`https://ctofeu.github.io/helixear/`)
