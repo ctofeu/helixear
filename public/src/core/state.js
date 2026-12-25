@@ -1,0 +1,280 @@
+import { DEFAULT_A4_HZ, createCustomDivision } from './tuning.js';
+import { DEFAULT_NEUTRALITY_CENTS } from './scoring.js';
+
+export const APP_NAME = 'HelixEar';
+export const SCHEMA_VERSION = 1;
+
+const LAYOUT_MODES = new Set(['split', 'tabs', 'popout']);
+const ACTIVE_TABS = new Set(['spiral', 'dsp']);
+const TRAINING_MODES = new Set(['free', 'absolute', 'relative', 'sequence', 'interval', 'chord']);
+const RETRY_BEHAVIORS = new Set(['reveal', 'repeat', 'adaptive']);
+const RADIAL_TARGETS = new Set(['filterCutoff', 'harmonics', 'detune']);
+const WAVEFORMS = new Set(['sine', 'triangle', 'sawtooth', 'square']);
+const FILTER_TYPES = new Set(['lowpass', 'bandpass', 'highpass']);
+
+function clamp(value, min, max, fallback) {
+  const num = Number(value);
+  if (!Number.isFinite(num)) {
+    return fallback;
+  }
+  return Math.min(max, Math.max(min, num));
+}
+
+function pickEnum(value, allowed, fallback) {
+  return allowed.has(value) ? value : fallback;
+}
+
+function createDefaultSynthProfile(overrides = {}) {
+  return {
+    waveform: overrides.waveform ?? 'triangle',
+    subLevel: overrides.subLevel ?? 0.2,
+    osc2Enabled: overrides.osc2Enabled ?? false,
+    osc2Waveform: overrides.osc2Waveform ?? 'sine',
+    osc2DetuneCents: overrides.osc2DetuneCents ?? 7,
+    osc2Level: overrides.osc2Level ?? 0.35,
+    adsr: {
+      attackSec: overrides.adsr?.attackSec ?? 0.015,
+      decaySec: overrides.adsr?.decaySec ?? 0.14,
+      sustain: overrides.adsr?.sustain ?? 0.72,
+      releaseSec: overrides.adsr?.releaseSec ?? 0.28,
+    },
+    filter: {
+      type: overrides.filter?.type ?? 'lowpass',
+      cutoffHz: overrides.filter?.cutoffHz ?? 2600,
+      q: overrides.filter?.q ?? 1.2,
+    },
+    glideSec: overrides.glideSec ?? 0.03,
+    vibratoRateHz: overrides.vibratoRateHz ?? 5.0,
+    vibratoDepthCents: overrides.vibratoDepthCents ?? 0,
+  };
+}
+
+export function createDefaultState() {
+  return {
+    layout: {
+      mode: 'split',
+      activeTab: 'spiral',
+    },
+    tuning: {
+      a4Hz: DEFAULT_A4_HZ,
+      microOffsetCents: 0,
+      divisionId: '12-tet',
+      turnsPerOctave: 1,
+      customDivisions: [],
+    },
+    input: {
+      snapEnabled: true,
+      snapRadiusCents: 35,
+      radialTarget: 'filterCutoff',
+      showSpiralTrail: true,
+      trailDurationMs: 1800,
+      showCentOffsetOnSpiral: true,
+    },
+    synth: {
+      audio: {
+        masterGain: 0.75,
+        autoGainPolyphony: true,
+        limiterEnabled: true,
+        latencyHint: 'interactive',
+      },
+      separateTrainingProfiles: false,
+      answerProfile: createDefaultSynthProfile(),
+      promptProfile: createDefaultSynthProfile({ waveform: 'sine', subLevel: 0.12 }),
+    },
+    training: {
+      mode: 'free',
+      neutralityCents: DEFAULT_NEUTRALITY_CENTS,
+      octaveEquivalent: false,
+      maxRetriesPerStep: 1,
+      retryExhaustedBehavior: 'reveal',
+      minOctave: 3,
+      maxOctave: 5,
+    },
+    results: [],
+  };
+}
+
+function normalizeSynthProfile(raw, fallback) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const adsr = src.adsr && typeof src.adsr === 'object' ? src.adsr : {};
+  const filter = src.filter && typeof src.filter === 'object' ? src.filter : {};
+
+  return {
+    waveform: pickEnum(src.waveform, WAVEFORMS, fallback.waveform),
+    subLevel: clamp(src.subLevel, 0, 1, fallback.subLevel),
+    osc2Enabled: typeof src.osc2Enabled === 'boolean' ? src.osc2Enabled : fallback.osc2Enabled,
+    osc2Waveform: pickEnum(src.osc2Waveform, WAVEFORMS, fallback.osc2Waveform),
+    osc2DetuneCents: clamp(src.osc2DetuneCents, -100, 100, fallback.osc2DetuneCents),
+    osc2Level: clamp(src.osc2Level, 0, 1, fallback.osc2Level),
+    adsr: {
+      attackSec: clamp(adsr.attackSec, 0.001, 5, fallback.adsr.attackSec),
+      decaySec: clamp(adsr.decaySec, 0.005, 5, fallback.adsr.decaySec),
+      sustain: clamp(adsr.sustain, 0, 1, fallback.adsr.sustain),
+      releaseSec: clamp(adsr.releaseSec, 0.005, 10, fallback.adsr.releaseSec),
+    },
+    filter: {
+      type: pickEnum(filter.type, FILTER_TYPES, fallback.filter.type),
+      cutoffHz: clamp(filter.cutoffHz, 40, 20000, fallback.filter.cutoffHz),
+      q: clamp(filter.q, 0.1, 30, fallback.filter.q),
+    },
+    glideSec: clamp(src.glideSec, 0, 2, fallback.glideSec),
+    vibratoRateHz: clamp(src.vibratoRateHz, 0.1, 20, fallback.vibratoRateHz),
+    vibratoDepthCents: clamp(src.vibratoDepthCents, 0, 100, fallback.vibratoDepthCents),
+  };
+}
+
+function normalizeCustomDivisions(rawDivisions) {
+  if (!Array.isArray(rawDivisions)) {
+    return [];
+  }
+
+  const normalized = [];
+  for (const item of rawDivisions) {
+    if (!item || typeof item !== 'object') {
+      continue;
+    }
+    try {
+      const div = createCustomDivision(item);
+      normalized.push({
+        id: div.id,
+        name: div.name,
+        cents: [...div.cents],
+        labels: [...div.labels],
+      });
+    } catch {
+      // Ungültige Einträge werden beim Migrieren übersprungen
+    }
+  }
+  return normalized;
+}
+
+export function migrateState(raw) {
+  if (!raw || typeof raw !== 'object') {
+    return createDefaultState();
+  }
+
+  if (raw.schemaVersion !== undefined) {
+    const version = Number(raw.schemaVersion);
+    if (!Number.isInteger(version) || version < 1) {
+      throw new RangeError(`Ungültige schemaVersion: ${raw.schemaVersion}`);
+    }
+    if (version > SCHEMA_VERSION) {
+      throw new Error(`Nicht unterstützte schemaVersion ${version} (maximal unterstützt: ${SCHEMA_VERSION}).`);
+    }
+  }
+
+  const defaults = createDefaultState();
+  const layout = raw.layout && typeof raw.layout === 'object' ? raw.layout : {};
+  const tuning = raw.tuning && typeof raw.tuning === 'object' ? raw.tuning : {};
+  const input = raw.input && typeof raw.input === 'object' ? raw.input : {};
+  const synth = raw.synth && typeof raw.synth === 'object' ? raw.synth : {};
+  const audio = synth.audio && typeof synth.audio === 'object' ? synth.audio : {};
+  const training = raw.training && typeof raw.training === 'object' ? raw.training : {};
+
+  const minOctave = Math.round(clamp(training.minOctave, 1, 7, defaults.training.minOctave));
+  const maxOctave = Math.round(clamp(training.maxOctave, minOctave, 7, Math.max(minOctave, defaults.training.maxOctave)));
+
+  const latencyChoices = new Set(['interactive', 'balanced', 'playback']);
+
+  return {
+    layout: {
+      mode: pickEnum(layout.mode, LAYOUT_MODES, defaults.layout.mode),
+      activeTab: pickEnum(layout.activeTab, ACTIVE_TABS, defaults.layout.activeTab),
+    },
+    tuning: {
+      a4Hz: clamp(tuning.a4Hz, 380, 500, defaults.tuning.a4Hz),
+      microOffsetCents: clamp(tuning.microOffsetCents, -100, 100, defaults.tuning.microOffsetCents),
+      divisionId: typeof tuning.divisionId === 'string' && tuning.divisionId.trim()
+        ? tuning.divisionId.trim()
+        : defaults.tuning.divisionId,
+      turnsPerOctave: clamp(tuning.turnsPerOctave, 0.25, 4, defaults.tuning.turnsPerOctave),
+      customDivisions: normalizeCustomDivisions(tuning.customDivisions),
+    },
+    input: {
+      snapEnabled: typeof input.snapEnabled === 'boolean' ? input.snapEnabled : defaults.input.snapEnabled,
+      snapRadiusCents: clamp(input.snapRadiusCents, 0, 200, defaults.input.snapRadiusCents),
+      radialTarget: pickEnum(input.radialTarget, RADIAL_TARGETS, defaults.input.radialTarget),
+      showSpiralTrail: typeof input.showSpiralTrail === 'boolean' ? input.showSpiralTrail : defaults.input.showSpiralTrail,
+      trailDurationMs: Math.round(clamp(input.trailDurationMs, 0, 10000, defaults.input.trailDurationMs)),
+      showCentOffsetOnSpiral: typeof input.showCentOffsetOnSpiral === 'boolean'
+        ? input.showCentOffsetOnSpiral
+        : defaults.input.showCentOffsetOnSpiral,
+    },
+    synth: {
+      audio: {
+        masterGain: clamp(audio.masterGain, 0, 1, defaults.synth.audio.masterGain),
+        autoGainPolyphony: typeof audio.autoGainPolyphony === 'boolean'
+          ? audio.autoGainPolyphony
+          : defaults.synth.audio.autoGainPolyphony,
+        limiterEnabled: typeof audio.limiterEnabled === 'boolean'
+          ? audio.limiterEnabled
+          : defaults.synth.audio.limiterEnabled,
+        latencyHint: pickEnum(audio.latencyHint, latencyChoices, defaults.synth.audio.latencyHint),
+      },
+      separateTrainingProfiles: typeof synth.separateTrainingProfiles === 'boolean'
+        ? synth.separateTrainingProfiles
+        : defaults.synth.separateTrainingProfiles,
+      answerProfile: normalizeSynthProfile(synth.answerProfile, defaults.synth.answerProfile),
+      promptProfile: normalizeSynthProfile(synth.promptProfile, defaults.synth.promptProfile),
+    },
+    training: {
+      mode: pickEnum(training.mode, TRAINING_MODES, defaults.training.mode),
+      neutralityCents: clamp(training.neutralityCents, 5, 600, defaults.training.neutralityCents),
+      octaveEquivalent: typeof training.octaveEquivalent === 'boolean'
+        ? training.octaveEquivalent
+        : defaults.training.octaveEquivalent,
+      maxRetriesPerStep: Math.round(clamp(training.maxRetriesPerStep, 0, 10, defaults.training.maxRetriesPerStep)),
+      retryExhaustedBehavior: pickEnum(
+        training.retryExhaustedBehavior,
+        RETRY_BEHAVIORS,
+        defaults.training.retryExhaustedBehavior,
+      ),
+      minOctave,
+      maxOctave,
+    },
+    results: Array.isArray(raw.results) ? raw.results.slice(0, 1000) : [],
+  };
+}
+
+export function serializeExportEnvelope(state) {
+  const envelope = {
+    app: APP_NAME,
+    schemaVersion: SCHEMA_VERSION,
+    exportedAt: new Date().toISOString(),
+    data: migrateState(state),
+  };
+  return JSON.stringify(envelope, null, 2);
+}
+
+export function parseImportEnvelope(jsonString) {
+  if (typeof jsonString !== 'string' || jsonString.trim() === '') {
+    throw new SyntaxError('Export-JSON ist leer.');
+  }
+
+  const parsed = JSON.parse(jsonString);
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new TypeError('Export-JSON muss ein Objekt sein.');
+  }
+
+  if (parsed.app !== APP_NAME) {
+    throw new Error(`Ungültiger App-Bezeichner im Import (erwartet "${APP_NAME}").`);
+  }
+
+  const version = Number(parsed.schemaVersion);
+  if (!Number.isInteger(version) || version < 1) {
+    throw new RangeError(`Ungültige schemaVersion im Import: ${parsed.schemaVersion}`);
+  }
+  if (version > SCHEMA_VERSION) {
+    throw new Error(`Importierte schemaVersion ${version} ist neuer als unterstützt (${SCHEMA_VERSION}).`);
+  }
+
+  if (!parsed.data || typeof parsed.data !== 'object' || Array.isArray(parsed.data)) {
+    throw new TypeError('Import-Envelope enthält kein gültiges "data"-Objekt.');
+  }
+
+  return {
+    schemaVersion: version,
+    exportedAt: typeof parsed.exportedAt === 'string' ? parsed.exportedAt : null,
+    state: migrateState({ ...parsed.data, schemaVersion: version }),
+  };
+}

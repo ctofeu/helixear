@@ -1,0 +1,110 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  APP_NAME,
+  SCHEMA_VERSION,
+  createDefaultState,
+  migrateState,
+  parseImportEnvelope,
+  serializeExportEnvelope,
+} from '../public/src/core/state.js';
+
+test('createDefaultState liefert gültige V1-Defaults gemäß SPECS.md', () => {
+  const state = createDefaultState();
+  assert.equal(state.layout.mode, 'split');
+  assert.equal(state.tuning.a4Hz, 440);
+  assert.equal(state.tuning.divisionId, '12-tet');
+  assert.equal(state.tuning.turnsPerOctave, 1);
+  assert.equal(state.training.neutralityCents, 100);
+  assert.equal(state.training.maxRetriesPerStep, 1);
+  assert.equal(state.training.retryExhaustedBehavior, 'reveal');
+  assert.equal(state.synth.separateTrainingProfiles, false);
+  assert.equal(state.synth.audio.autoGainPolyphony, true);
+  assert.equal(state.synth.audio.limiterEnabled, true);
+});
+
+test('migrateState klemmt Grenzwerte und bereinigt ungültige Enums', () => {
+  const migrated = migrateState({
+    schemaVersion: 1,
+    layout: { mode: 'invalid', activeTab: 'nope' },
+    tuning: {
+      a4Hz: 999,
+      microOffsetCents: -500,
+      turnsPerOctave: 10,
+      customDivisions: [
+        { id: 'ok', name: 'OK', cents: [500, 0], labels: ['Q', 'G'] },
+        { id: 'bad', name: 'Bad', cents: [1500] },
+      ],
+    },
+    input: {
+      snapRadiusCents: 999,
+      radialTarget: 'unknown',
+      trailDurationMs: -10,
+    },
+    synth: {
+      answerProfile: {
+        waveform: 'noise',
+        filter: { type: 'notch', cutoffHz: 99999, q: -1 },
+      },
+    },
+    training: {
+      mode: 'unknown',
+      neutralityCents: 0,
+      maxRetriesPerStep: 50,
+      retryExhaustedBehavior: 'magic',
+      minOctave: 6,
+      maxOctave: 2,
+    },
+  });
+
+  assert.equal(migrated.layout.mode, 'split');
+  assert.equal(migrated.layout.activeTab, 'spiral');
+  assert.equal(migrated.tuning.a4Hz, 500);
+  assert.equal(migrated.tuning.microOffsetCents, -100);
+  assert.equal(migrated.tuning.turnsPerOctave, 4);
+  assert.equal(migrated.tuning.customDivisions.length, 1);
+  assert.deepEqual(migrated.tuning.customDivisions[0].cents, [0, 500]);
+  assert.equal(migrated.input.snapRadiusCents, 200);
+  assert.equal(migrated.input.radialTarget, 'filterCutoff');
+  assert.equal(migrated.input.trailDurationMs, 0);
+  assert.equal(migrated.synth.answerProfile.waveform, 'triangle');
+  assert.equal(migrated.synth.answerProfile.filter.type, 'lowpass');
+  assert.equal(migrated.synth.answerProfile.filter.cutoffHz, 20000);
+  assert.equal(migrated.synth.answerProfile.filter.q, 0.1);
+  assert.equal(migrated.training.mode, 'free');
+  assert.equal(migrated.training.neutralityCents, 5);
+  assert.equal(migrated.training.maxRetriesPerStep, 10);
+  assert.equal(migrated.training.retryExhaustedBehavior, 'reveal');
+  assert.equal(migrated.training.minOctave, 6);
+  assert.equal(migrated.training.maxOctave, 6);
+});
+
+test('Export/Import-Envelope unterstützt Roundtrip und lehnt ungültige Daten ab', () => {
+  const original = createDefaultState();
+  original.tuning.divisionId = '17-tet';
+  original.tuning.a4Hz = 442;
+  original.training.mode = 'interval';
+
+  const json = serializeExportEnvelope(original);
+  const parsedRaw = JSON.parse(json);
+  assert.equal(parsedRaw.app, APP_NAME);
+  assert.equal(parsedRaw.schemaVersion, SCHEMA_VERSION);
+
+  const imported = parseImportEnvelope(json);
+  assert.equal(imported.schemaVersion, SCHEMA_VERSION);
+  assert.equal(imported.state.tuning.divisionId, '17-tet');
+  assert.equal(imported.state.tuning.a4Hz, 442);
+  assert.equal(imported.state.training.mode, 'interval');
+
+  assert.throws(() => parseImportEnvelope(''), SyntaxError);
+  assert.throws(() => parseImportEnvelope('{invalid'), SyntaxError);
+  assert.throws(
+    () => parseImportEnvelope(JSON.stringify({ app: 'OtherApp', schemaVersion: 1, data: {} })),
+    /Ungültiger App-Bezeichner/,
+  );
+  assert.throws(
+    () => parseImportEnvelope(JSON.stringify({ app: APP_NAME, schemaVersion: 99, data: {} })),
+    /neuer als unterstützt/,
+  );
+  assert.throws(() => migrateState({ schemaVersion: 99 }), /Nicht unterstützte schemaVersion/);
+});

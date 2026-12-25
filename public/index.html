@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>HelixEar — Spiral-Instrument &amp; Gehörtraining</title>
+    <meta
+      name="description"
+      content="Browserbasiertes Spiral-Instrument und Gehörtraining (Zero-Config, Web Audio API)."
+    />
+    <link rel="stylesheet" href="./styles/main.css" />
+  </head>
+  <body>
+    <header class="app-header">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">◎</span>
+        <div>
+          <h1>HelixEar</h1>
+          <p class="brand-sub">Spiral-Instrument &amp; Gehörtraining (V1)</p>
+        </div>
+      </div>
+      <div class="status-pills" id="core-status" aria-live="polite">
+        <span class="pill">Initialisiere Kern…</span>
+      </div>
+    </header>
+
+    <main class="workspace" id="workspace" data-layout="split">
+      <section class="panel" id="spiral-screen" aria-labelledby="spiral-title">
+        <header class="panel-header">
+          <h2 id="spiral-title">Spiral-Screen</h2>
+          <span class="panel-tag">Schritt 3</span>
+        </header>
+        <div class="panel-body placeholder">
+          <p>
+            Hier entsteht die interaktive Tonhöhen-Spirale (1 Umdrehung = 1 Oktave,
+            gleichzeitiges Multitouch, Snap &amp; radiale Modulation).
+          </p>
+        </div>
+      </section>
+
+      <section class="panel" id="dsp-screen" aria-labelledby="dsp-title">
+        <header class="panel-header">
+          <h2 id="dsp-title">Sound / DSP-Screen</h2>
+          <span class="panel-tag">Schritte 2 &amp; 4</span>
+        </header>
+        <div class="panel-body placeholder">
+          <p>
+            Hier folgen die Web-Audio-DSP-Parameter (Oszillatoren, ADSR, Filter,
+            Glide, Tuning-Referenz) sowie die Echtzeit-Frequenzkurve.
+          </p>
+          <dl class="summary-grid" id="state-summary"></dl>
+        </div>
+      </section>
+    </main>
+
+    <footer class="app-footer">
+      <span>HelixEar V1 · Lokales Zero-Dependency-Gerüst (ohne Tracking/Cookies)</span>
+      <nav aria-label="Rechtliches">
+        <span class="footer-note">Datenschutz &amp; Impressum folgen in Schritt 8</span>
+      </nav>
+    </footer>
+
+    <script type="module" src="./src/main.js"></script>
+  </body>
+</html>
