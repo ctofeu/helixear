@@ -27,14 +27,62 @@
     <main class="workspace" id="workspace" data-layout="split">
       <section class="panel" id="spiral-screen" aria-labelledby="spiral-title">
         <header class="panel-header">
-          <h2 id="spiral-title">Spiral-Screen</h2>
-          <span class="panel-tag">Schritt 3</span>
+          <h2 id="spiral-title">Spiral-Screen — Free Play</h2>
+          <span class="panel-tag">Schritt 3 aktiv · Multitouch &amp; Tastatur</span>
         </header>
-        <div class="panel-body placeholder">
-          <p>
-            Hier entsteht die interaktive Tonhöhen-Spirale (1 Umdrehung = 1 Oktave,
-            gleichzeitiges Multitouch, Snap &amp; radiale Modulation).
-          </p>
+        <div class="panel-body spiral-panel-body">
+          <div class="spiral-toolbar" aria-label="Spiral-Steuerung">
+            <label class="field">
+              <span>Teilung</span>
+              <select id="ctrl-division">
+                <option value="12-tet" selected>12-TET</option>
+                <option value="17-tet">17-TET</option>
+                <option value="19-tet">19-TET</option>
+                <option value="24-tet">24-TET</option>
+              </select>
+            </label>
+
+            <label class="field">
+              <span>Radial-Ziel</span>
+              <select id="ctrl-radial-target">
+                <option value="filterCutoff" selected>Filter-Cutoff</option>
+                <option value="harmonics">Harmonics</option>
+                <option value="detune">Detune</option>
+              </select>
+            </label>
+
+            <label class="toggle">
+              <input id="ctrl-snap-enabled" type="checkbox" checked />
+              <span>Snap</span>
+            </label>
+
+            <label class="field field-compact">
+              <span>Radius: <strong id="snap-radius-value">35¢</strong></span>
+              <input id="ctrl-snap-radius" type="range" min="0" max="80" value="35" />
+            </label>
+
+            <label class="toggle">
+              <input id="ctrl-trail-enabled" type="checkbox" checked />
+              <span>Trail</span>
+            </label>
+
+            <div class="octave-control" aria-label="Tastatur-Oktave">
+              <button type="button" class="btn btn-icon" id="btn-octave-down" aria-label="Oktave tiefer">−</button>
+              <span id="octave-label">Okt. 4</span>
+              <button type="button" class="btn btn-icon" id="btn-octave-up" aria-label="Oktave höher">+</button>
+            </div>
+          </div>
+
+          <div class="spiral-stage">
+            <canvas
+              id="spiral-canvas"
+              aria-label="Interaktive Tonhöhen-Spirale: Im Uhrzeigersinn höhere Tonhöhe, radial von innen nach außen Klangmodulation"
+            ></canvas>
+          </div>
+
+          <div class="spiral-hud" id="spiral-hud" aria-live="off">
+            <span>Bereit — Spirale berühren/klicken oder Tastatur <code>A W S E D F T G Y H U J K</code> nutzen</span>
+          </div>
         </div>
       </section>
 

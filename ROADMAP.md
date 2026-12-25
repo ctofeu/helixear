@@ -16,7 +16,7 @@
   - ADSR-Hüllkurve, Filter (`lowpass`/`bandpass`/`highpass`, Cutoff & Q), Glide/Portamento
   - Tuning-Referenz (`A4 = 440 Hz` + Micro-Offset), Auto-Gain (`1 / sqrt(activeVoices)`), Limiter
   - Getrennte/identische Synth-Profile für Vorgabe & Antwort sowie Real-Pitch-Telemetry-Hook
-- [ ] **Schritt 3 — Interaktiver Spiral-Screen & Free Play**
+- [x] **Schritt 3 — Interaktiver Spiral-Screen & Free Play**
   - Canvas-2D-Spirale (Default: 1 Umdrehung = 1 Oktave, umschaltbar auf 12-TET, 17-TET, 19-TET, 24-TET und benutzerdefinierte Teilungen)
   - Gleichzeitiges Multitouch via Pointer Events (parallele Stimmen/Akkorde), Maus, Trackpad & Tastatur
   - Winkel im Uhrzeigersinn = steigende Tonhöhe, radiale Achse = konfigurierbare Klangmodulation

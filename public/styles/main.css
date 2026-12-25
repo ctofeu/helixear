@@ -320,3 +320,88 @@ body {
 .telemetry-grid {
   background: rgba(12, 16, 23, 0.75);
 }
+
+.spiral-panel-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.spiral-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.65rem 0.9rem;
+  padding: 0.7rem 0.85rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: rgba(20, 27, 38, 0.55);
+}
+
+.field-compact {
+  min-width: 118px;
+}
+
+.octave-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin-left: auto;
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  color: var(--text);
+}
+
+.btn-icon {
+  padding: 0.25rem 0.58rem;
+  line-height: 1.1;
+  font-family: var(--font-mono);
+}
+
+.spiral-stage {
+  position: relative;
+  flex: 1;
+  min-height: 360px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background:
+    radial-gradient(circle at center, rgba(78, 205, 196, 0.06) 0%, rgba(12, 16, 23, 0.92) 72%);
+  overflow: hidden;
+}
+
+#spiral-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: crosshair;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.spiral-hud {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem 0.95rem;
+  padding: 0.55rem 0.8rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: rgba(12, 16, 23, 0.75);
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+}
+
+.spiral-hud strong {
+  color: var(--accent);
+}
+
+.spiral-hud code {
+  padding: 0.08rem 0.35rem;
+  border-radius: 4px;
+  background: var(--bg-elevated);
+  color: var(--text);
+}

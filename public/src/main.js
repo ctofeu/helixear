@@ -1,6 +1,9 @@
-import { A4_ABS_CENTS, PRESET_DIVISIONS, centsToFrequency } from './core/tuning.js';
+import { A4_ABS_CENTS, PRESET_DIVISIONS, centsToFrequency, findNearestNode } from './core/tuning.js';
 import { SCHEMA_VERSION, createDefaultState } from './core/state.js';
 import { SynthEngine } from './audio/engine.js';
+import { SpiralCanvas } from './ui/spiral-canvas.js';
+import { PointerController } from './input/pointer-controller.js';
+import { KeyboardController } from './input/keyboard-controller.js';
 
 function createPill(text, accent = false) {
   const pill = document.createElement('span');
@@ -17,11 +20,25 @@ function appendSummaryRow(list, label, value) {
   list.append(dt, dd);
 }
 
-function renderSummary(state, activeDivision, refFreq) {
+function getActiveDivision(state) {
+  return PRESET_DIVISIONS[state.tuning.divisionId] ?? PRESET_DIVISIONS['12-tet'];
+}
+
+function getRefFreq(state) {
+  return centsToFrequency(A4_ABS_CENTS, {
+    a4Hz: state.tuning.a4Hz,
+    microOffsetCents: state.tuning.microOffsetCents,
+  });
+}
+
+function renderSummary(state) {
+  const activeDivision = getActiveDivision(state);
+  const refFreq = getRefFreq(state);
+
   const statusContainer = document.getElementById('core-status');
   if (statusContainer) {
     statusContainer.replaceChildren(
-      createPill('Kern & Audio bereit', true),
+      createPill('Kern, Audio & Spirale bereit', true),
       createPill(`A4 = ${refFreq.toFixed(1)} Hz`),
       createPill(activeDivision.name),
       createPill(`neutrality = ${state.training.neutralityCents}¢`),
@@ -37,6 +54,7 @@ function renderSummary(state, activeDivision, refFreq) {
     appendSummaryRow(summaryList, 'Umdrehungen/Oktave', String(state.tuning.turnsPerOctave));
     appendSummaryRow(summaryList, 'Snap', state.input.snapEnabled ? `an (${state.input.snapRadiusCents}¢)` : 'aus');
     appendSummaryRow(summaryList, 'Radial-Ziel', state.input.radialTarget);
+    appendSummaryRow(summaryList, 'Trail', state.input.showSpiralTrail ? `an (${state.input.trailDurationMs} ms)` : 'aus');
     appendSummaryRow(
       summaryList,
       'Auto-Gain / Limiter',
@@ -55,7 +73,10 @@ function renderSummary(state, activeDivision, refFreq) {
   }
 }
 
-function initAudioTestPanel(state, engine, activeDivision, refFreq) {
+function initApp() {
+  const state = createDefaultState();
+  const engine = new SynthEngine(state);
+
   const telemetryList = document.getElementById('audio-telemetry');
   const btnEnable = document.getElementById('btn-audio-enable');
   const btnHoldA4 = document.getElementById('btn-hold-a4');
@@ -70,10 +91,27 @@ function initAudioTestPanel(state, engine, activeDivision, refFreq) {
   const ctrlOsc2 = document.getElementById('ctrl-osc2');
   const ctrlSeparateProfiles = document.getElementById('ctrl-separate-profiles');
 
+  const spiralCanvasEl = document.getElementById('spiral-canvas');
+  const spiralHud = document.getElementById('spiral-hud');
+  const ctrlDivision = document.getElementById('ctrl-division');
+  const ctrlRadialTarget = document.getElementById('ctrl-radial-target');
+  const ctrlSnapEnabled = document.getElementById('ctrl-snap-enabled');
+  const ctrlSnapRadius = document.getElementById('ctrl-snap-radius');
+  const snapRadiusValue = document.getElementById('snap-radius-value');
+  const ctrlTrailEnabled = document.getElementById('ctrl-trail-enabled');
+  const btnOctaveDown = document.getElementById('btn-octave-down');
+  const btnOctaveUp = document.getElementById('btn-octave-up');
+  const octaveLabel = document.getElementById('octave-label');
+
   let radialNorm = 0.5;
   let rafId = null;
   let glideTimer = null;
   const heldPointers = new Set();
+
+  const spiral = spiralCanvasEl ? new SpiralCanvas(spiralCanvasEl, { minOctave: 2, maxOctave: 6 }) : null;
+  if (spiral) {
+    spiral.setState(state, getActiveDivision(state));
+  }
 
   function renderTelemetry() {
     if (!telemetryList) {
@@ -95,6 +133,40 @@ function initAudioTestPanel(state, engine, activeDivision, refFreq) {
     );
   }
 
+  function updateSpiralHud(voiceEvent) {
+    if (!spiralHud) {
+      return;
+    }
+    if (!voiceEvent) {
+      spiralHud.textContent = 'Bereit — Spirale berühren/klicken oder Tastatur A W S E D F T G Y H U J K nutzen';
+      return;
+    }
+
+    const hz = centsToFrequency(voiceEvent.outputCents, state.tuning);
+    const nearest = voiceEvent.nearest ?? findNearestNode(voiceEvent.outputCents, getActiveDivision(state));
+    const delta = voiceEvent.rawCents - nearest.nodeCents;
+    const deltaStr = `${delta >= 0 ? '+' : ''}${delta.toFixed(1)}¢`;
+    const snapStr = voiceEvent.snapped ? 'Snap' : 'Frei';
+    const radialPct = Math.round((voiceEvent.radialNorm ?? radialNorm) * 100);
+
+    spiralHud.replaceChildren();
+    const parts = [
+      ['Ton', `${nearest.label}${nearest.octave}`],
+      ['Frequenz', `${hz.toFixed(1)} Hz`],
+      ['Offset', deltaStr],
+      ['Modus', snapStr],
+      ['Radial', `${radialPct} %`],
+      ['Stimmen', String(engine.activeVoices.size)],
+    ];
+    for (const [label, val] of parts) {
+      const span = document.createElement('span');
+      const strong = document.createElement('strong');
+      strong.textContent = val;
+      span.append(`${label}: `, strong);
+      spiralHud.appendChild(span);
+    }
+  }
+
   function scheduleTelemetryLoop() {
     if (rafId !== null) {
       return;
@@ -111,18 +183,153 @@ function initAudioTestPanel(state, engine, activeDivision, refFreq) {
     rafId = requestAnimationFrame(tick);
   }
 
-  function syncAndRefresh() {
+  function markAudioActiveButton() {
+    if (btnEnable) {
+      btnEnable.textContent = 'Audio aktiv';
+      btnEnable.classList.add('is-active');
+    }
+  }
+
+  function syncAll() {
     engine.syncState(state);
-    renderSummary(state, activeDivision, refFreq);
+    spiral?.setState(state, getActiveDivision(state));
+    renderSummary(state);
     renderTelemetry();
   }
 
+  function handleVoiceStart(ev) {
+    const label = ev.nearest ? `${ev.nearest.label}${ev.nearest.octave}` : '';
+    spiral?.setActiveVoice(ev.voiceId, { ...ev, label });
+    updateSpiralHud(ev);
+
+    void engine.ensureReady().then(() => {
+      markAudioActiveButton();
+      // Nur starten, falls Stimme inzwischen nicht schon wieder losgelassen wurde
+      if (spiral && !spiral.activeVoices.has(ev.voiceId)) {
+        return;
+      }
+      engine.noteOn(ev.voiceId, ev.outputCents, { radialNorm: ev.radialNorm, role: 'answer' });
+      updateSpiralHud(ev);
+      scheduleTelemetryLoop();
+    }).catch((err) => {
+      console.error('AudioContext konnte nicht aktiviert werden:', err);
+    });
+  }
+
+  function handleVoiceMove(ev) {
+    const label = ev.nearest ? `${ev.nearest.label}${ev.nearest.octave}` : '';
+    spiral?.setActiveVoice(ev.voiceId, { ...ev, label });
+    engine.noteMove(ev.voiceId, ev.outputCents, { radialNorm: ev.radialNorm });
+    updateSpiralHud(ev);
+    scheduleTelemetryLoop();
+  }
+
+  function handleVoiceEnd(ev) {
+    spiral?.removeActiveVoice(ev.voiceId);
+    engine.noteOff(ev.voiceId);
+    if (engine.activeVoices.size === 0) {
+      updateSpiralHud(null);
+    }
+    scheduleTelemetryLoop();
+  }
+
+  function stopEverything() {
+    if (glideTimer !== null) {
+      clearTimeout(glideTimer);
+      glideTimer = null;
+    }
+    heldPointers.clear();
+    btnHoldA4?.classList.remove('is-active');
+    pointerCtrl?.clearAll();
+    keyboardCtrl?.releaseAll();
+    spiral?.clearVoices();
+    engine.stopAll();
+    updateSpiralHud(null);
+    renderTelemetry();
+  }
+
+  const pointerCtrl = spiralCanvasEl
+    ? new PointerController(spiralCanvasEl, {
+      getLayout: () => spiral.getLayout(),
+      getDivision: () => getActiveDivision(state),
+      getInputConfig: () => state.input,
+      onVoiceStart: handleVoiceStart,
+      onVoiceMove: handleVoiceMove,
+      onVoiceEnd: handleVoiceEnd,
+    })
+    : null;
+
+  const keyboardCtrl = new KeyboardController({
+    baseOctave: 4,
+    minOctave: 2,
+    maxOctave: 5,
+    radialNorm,
+    getDivision: () => getActiveDivision(state),
+    onVoiceStart: handleVoiceStart,
+    onVoiceMove: handleVoiceMove,
+    onVoiceEnd: handleVoiceEnd,
+    onOctaveChange: (oct) => {
+      if (octaveLabel) {
+        octaveLabel.textContent = `Okt. ${oct}`;
+      }
+    },
+    onRadialChange: (nextRadial) => {
+      radialNorm = nextRadial;
+      const pct = Math.round(nextRadial * 100);
+      if (ctrlRadial) {
+        ctrlRadial.value = String(pct);
+      }
+      if (radialValue) {
+        radialValue.textContent = `${pct} %`;
+      }
+    },
+    onPanic: stopEverything,
+  });
+
+  // Spiral-Steuerleiste
+  ctrlDivision?.addEventListener('change', () => {
+    state.tuning.divisionId = ctrlDivision.value;
+    syncAll();
+  });
+
+  ctrlRadialTarget?.addEventListener('change', () => {
+    state.input.radialTarget = ctrlRadialTarget.value;
+    syncAll();
+  });
+
+  ctrlSnapEnabled?.addEventListener('change', () => {
+    state.input.snapEnabled = ctrlSnapEnabled.checked;
+    syncAll();
+  });
+
+  ctrlSnapRadius?.addEventListener('input', () => {
+    const val = Number(ctrlSnapRadius.value);
+    state.input.snapRadiusCents = val;
+    if (snapRadiusValue) {
+      snapRadiusValue.textContent = `${val}¢`;
+    }
+    syncAll();
+  });
+
+  ctrlTrailEnabled?.addEventListener('change', () => {
+    state.input.showSpiralTrail = ctrlTrailEnabled.checked;
+    syncAll();
+  });
+
+  btnOctaveDown?.addEventListener('click', () => {
+    keyboardCtrl.setOctave(keyboardCtrl.baseOctave - 1);
+  });
+
+  btnOctaveUp?.addEventListener('click', () => {
+    keyboardCtrl.setOctave(keyboardCtrl.baseOctave + 1);
+  });
+
+  // Audio-Testpanel (Schritt 2)
   btnEnable?.addEventListener('click', async () => {
     try {
       await engine.ensureReady();
+      markAudioActiveButton();
       renderTelemetry();
-      btnEnable.textContent = 'Audio aktiv';
-      btnEnable.classList.add('is-active');
     } catch (err) {
       btnEnable.textContent = 'Fehler (Audio)';
       console.error('AudioContext konnte nicht aktiviert werden:', err);
@@ -140,6 +347,7 @@ function initAudioTestPanel(state, engine, activeDivision, refFreq) {
       heldPointers.add(event.pointerId);
       btnHoldA4.classList.add('is-active');
       await engine.ensureReady();
+      markAudioActiveButton();
       engine.noteOn(`hold-${event.pointerId}`, A4_ABS_CENTS, { radialNorm, role: 'answer' });
       scheduleTelemetryLoop();
     };
@@ -163,7 +371,7 @@ function initAudioTestPanel(state, engine, activeDivision, refFreq) {
 
   btnChord?.addEventListener('click', async () => {
     await engine.ensureReady();
-    // C4 (4800), E4 (5200), G4 (5500)
+    markAudioActiveButton();
     engine.playTimedChord([4800, 5200, 5500], {
       durationSec: 0.9,
       role: 'prompt',
@@ -174,6 +382,7 @@ function initAudioTestPanel(state, engine, activeDivision, refFreq) {
 
   btnGlide?.addEventListener('click', async () => {
     await engine.ensureReady();
+    markAudioActiveButton();
     if (glideTimer !== null) {
       clearTimeout(glideTimer);
       glideTimer = null;
@@ -193,25 +402,17 @@ function initAudioTestPanel(state, engine, activeDivision, refFreq) {
     }, 180);
   });
 
-  btnStopAll?.addEventListener('click', () => {
-    if (glideTimer !== null) {
-      clearTimeout(glideTimer);
-      glideTimer = null;
-    }
-    heldPointers.clear();
-    btnHoldA4?.classList.remove('is-active');
-    engine.stopAll();
-    renderTelemetry();
-  });
+  btnStopAll?.addEventListener('click', stopEverything);
 
   ctrlWaveform?.addEventListener('change', () => {
     state.synth.answerProfile.waveform = ctrlWaveform.value;
-    syncAndRefresh();
+    syncAll();
   });
 
   ctrlRadial?.addEventListener('input', () => {
     const pct = Number(ctrlRadial.value);
     radialNorm = pct / 100;
+    keyboardCtrl.radialNorm = radialNorm;
     if (radialValue) {
       radialValue.textContent = `${pct} %`;
     }
@@ -223,38 +424,26 @@ function initAudioTestPanel(state, engine, activeDivision, refFreq) {
 
   ctrlAutoGain?.addEventListener('change', () => {
     state.synth.audio.autoGainPolyphony = ctrlAutoGain.checked;
-    syncAndRefresh();
+    syncAll();
   });
 
   ctrlLimiter?.addEventListener('change', () => {
     state.synth.audio.limiterEnabled = ctrlLimiter.checked;
-    syncAndRefresh();
+    syncAll();
   });
 
   ctrlOsc2?.addEventListener('change', () => {
     state.synth.answerProfile.osc2Enabled = ctrlOsc2.checked;
-    syncAndRefresh();
+    syncAll();
   });
 
   ctrlSeparateProfiles?.addEventListener('change', () => {
     state.synth.separateTrainingProfiles = ctrlSeparateProfiles.checked;
-    syncAndRefresh();
+    syncAll();
   });
 
+  renderSummary(state);
   renderTelemetry();
 }
 
-function initShell() {
-  const state = createDefaultState();
-  const activeDivision = PRESET_DIVISIONS[state.tuning.divisionId] ?? PRESET_DIVISIONS['12-tet'];
-  const refFreq = centsToFrequency(A4_ABS_CENTS, {
-    a4Hz: state.tuning.a4Hz,
-    microOffsetCents: state.tuning.microOffsetCents,
-  });
-
-  const engine = new SynthEngine(state);
-  renderSummary(state, activeDivision, refFreq);
-  initAudioTestPanel(state, engine, activeDivision, refFreq);
-}
-
-initShell();
+initApp();
