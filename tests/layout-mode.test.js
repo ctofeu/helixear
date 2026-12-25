@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   buildPopoutUrl,
   parseWindowRole,
+  resolvePopoutRestoreMode,
   resolveSideTab,
   resolveVisibleScreens,
 } from '../public/src/sync/layout-mode.js';
@@ -71,4 +72,11 @@ test('resolveSideTab validiert Seitenpanel-Tabs mit Fallback auf dsp', () => {
   assert.equal(resolveSideTab('tuning'), 'tuning');
   assert.equal(resolveSideTab('invalid'), 'dsp');
   assert.equal(resolveSideTab(undefined), 'dsp');
+});
+
+test('resolvePopoutRestoreMode stellt split oder tabs nach Pop-out wieder her', () => {
+  assert.equal(resolvePopoutRestoreMode('split'), 'split');
+  assert.equal(resolvePopoutRestoreMode('tabs'), 'tabs');
+  assert.equal(resolvePopoutRestoreMode('popout'), 'split');
+  assert.equal(resolvePopoutRestoreMode(undefined), 'split');
 });

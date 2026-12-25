@@ -22,6 +22,13 @@ export function resolveSideTab(sideTab = 'dsp') {
   return 'dsp';
 }
 
+export function resolvePopoutRestoreMode(previousMode = 'split') {
+  if (previousMode === 'tabs') {
+    return 'tabs';
+  }
+  return 'split';
+}
+
 export function resolveVisibleScreens({
   layoutMode = 'split',
   activeTab = 'spiral',

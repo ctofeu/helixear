@@ -764,9 +764,18 @@ function initApp() {
     }
   }
 
-  function resizeVisibleCanvases() {
+  let lastWorkspaceMode = null;
+  let lastSpiralVisible = null;
+  function resizeVisibleCanvases(resolved = null) {
+    const modeChanged = resolved
+      ? (resolved.workspaceMode !== lastWorkspaceMode || resolved.showSpiral !== lastSpiralVisible)
+      : true;
+    if (resolved) {
+      lastWorkspaceMode = resolved.workspaceMode;
+      lastSpiralVisible = resolved.showSpiral;
+    }
     requestAnimationFrame(() => {
-      if (spiralScreenEl && !spiralScreenEl.hidden) {
+      if (modeChanged && spiralScreenEl && !spiralScreenEl.hidden) {
         spiral?.forceResize();
       }
       if (dspScreenEl && !dspScreenEl.hidden && state.layout.sideTab === 'dsp') {
@@ -789,7 +798,7 @@ function initApp() {
     windowRole,
     state,
     onLayoutChange: () => syncAll({ broadcast: true, persist: true }),
-    onVisibilityChange: () => resizeVisibleCanvases(),
+    onVisibilityChange: (resolved) => resizeVisibleCanvases(resolved),
   });
 
   function syncAll({ broadcast = true, persist = true, immediatePersist = false } = {}) {
@@ -1101,7 +1110,12 @@ function initApp() {
     }
 
     if (msg.type === 'POPOUT_CLOSED') {
-      layoutManager.setPeerConnected(false);
+      layoutManager.handlePopoutClosed();
+      return;
+    }
+
+    if (msg.type === 'MAIN_CLOSED' && windowRole.isPopout) {
+      window.location.replace('./');
       return;
     }
 
@@ -1136,13 +1150,29 @@ function initApp() {
     }
   });
 
-  if (windowRole.isPopout) {
-    syncChannel.send('HELLO', { screen: windowRole.screen });
-    window.addEventListener('beforeunload', () => {
+  let sentCloseSignal = false;
+  const handleWindowUnload = () => {
+    if (sentCloseSignal) {
+      return;
+    }
+    sentCloseSignal = true;
+    if (windowRole.isPopout) {
       syncChannel.send('POPOUT_CLOSED', { screen: windowRole.screen });
       syncChannel.destroy();
-    });
+      return;
+    }
+    if (state.layout.mode === 'popout') {
+      state.layout.mode = layoutManager.getPreviousModeBeforePopout();
+      savePersistedState(state);
+      syncChannel.send('MAIN_CLOSED', { restoreMode: state.layout.mode });
+    }
+  };
+
+  if (windowRole.isPopout) {
+    syncChannel.send('HELLO', { screen: windowRole.screen });
   }
+  window.addEventListener('beforeunload', handleWindowUnload);
+  window.addEventListener('pagehide', handleWindowUnload);
 
   function evaluateTrainingOnVoiceStart(ev) {
     if (ev.isDual) {

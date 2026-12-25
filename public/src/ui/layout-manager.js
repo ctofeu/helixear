@@ -1,4 +1,4 @@
-import { buildPopoutUrl, resolveSideTab, resolveVisibleScreens } from '../sync/layout-mode.js';
+import { buildPopoutUrl, resolvePopoutRestoreMode, resolveSideTab, resolveVisibleScreens } from '../sync/layout-mode.js';
 
 export class LayoutManager {
   constructor({
@@ -33,7 +33,11 @@ export class LayoutManager {
     this.onVisibilityChange = onVisibilityChange;
 
     this.popoutWindow = null;
+    this._popoutWatchTimer = null;
     this.peerConnected = false;
+    this.previousModeBeforePopout = resolvePopoutRestoreMode(
+      state.layout.mode === 'popout' ? 'split' : state.layout.mode,
+    );
     this.modeButtons = [...(layoutControlsEl?.querySelectorAll('[data-layout-mode]') ?? [])];
     this.tabButtons = [...(tabBarEl?.querySelectorAll('[data-tab-target]') ?? [])];
     this.sideTabButtons = [...(sideTabBarEl?.querySelectorAll('[data-side-tab]') ?? [])];
@@ -52,6 +56,12 @@ export class LayoutManager {
             this.openPopout();
           }
           return;
+        }
+        if (nextMode === 'popout') {
+          this.previousModeBeforePopout = resolvePopoutRestoreMode(this.state.layout.mode);
+        } else {
+          this._clearPopoutWatcher();
+          this.previousModeBeforePopout = resolvePopoutRestoreMode(nextMode);
         }
         this.state.layout.mode = nextMode;
         this.apply();
@@ -113,6 +123,44 @@ export class LayoutManager {
     }
   }
 
+  getPreviousModeBeforePopout() {
+    return resolvePopoutRestoreMode(this.previousModeBeforePopout);
+  }
+
+  _clearPopoutWatcher() {
+    if (this._popoutWatchTimer !== null) {
+      clearInterval(this._popoutWatchTimer);
+      this._popoutWatchTimer = null;
+    }
+  }
+
+  _startPopoutWatcher() {
+    this._clearPopoutWatcher();
+    if (typeof setInterval !== 'function') {
+      return;
+    }
+    this._popoutWatchTimer = setInterval(() => {
+      if (this.popoutWindow && this.popoutWindow.closed) {
+        this.handlePopoutClosed();
+      }
+    }, 500);
+  }
+
+  handlePopoutClosed() {
+    this._clearPopoutWatcher();
+    this.popoutWindow = null;
+    this.peerConnected = false;
+
+    if (!this.windowRole.isPopout && this.state.layout.mode === 'popout') {
+      this.state.layout.mode = this.getPreviousModeBeforePopout();
+      this.setPopoutHint('');
+      this.apply();
+      this.onLayoutChange?.(this.state);
+    } else if (!this.windowRole.isPopout) {
+      this.setPopoutHint('');
+    }
+  }
+
   openPopout() {
     if (this.windowRole.isPopout) {
       return null;
@@ -130,6 +178,7 @@ export class LayoutManager {
     this.popoutWindow = popup;
     popup.focus?.();
     this.setPopoutHint('Pop-out geöffnet — synchronisiere…');
+    this._startPopoutWatcher();
     return popup;
   }
 
@@ -160,6 +209,10 @@ export class LayoutManager {
 
   syncFromState(nextState) {
     this.state = nextState;
+    if (this.state.layout.mode !== 'popout') {
+      this._clearPopoutWatcher();
+      this.previousModeBeforePopout = resolvePopoutRestoreMode(this.state.layout.mode);
+    }
     this.apply();
   }
 
