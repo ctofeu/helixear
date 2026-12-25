@@ -56,10 +56,23 @@ function getActiveOvertoneNodes(state) {
   }
   return buildOvertoneNodes({
     rootCents: state.tuning.overtoneRootCents,
-    count: state.tuning.overtoneCount,
+    minPartial: state.tuning.overtoneMinPartial,
+    maxPartial: state.tuning.overtoneMaxPartial,
     minCents: state.tuning.minCents,
     maxCents: state.tuning.maxCents,
   });
+}
+
+function syncOvertoneRangeToState(state) {
+  const minP = Math.max(1, Math.round(state.tuning.overtoneMinPartial || 1));
+  const maxP = Math.max(minP + 1, Math.round(state.tuning.overtoneMaxPartial || 16));
+  const root = state.tuning.overtoneRootCents;
+  const lo = root + 1200 * Math.log2(minP);
+  const hi = Math.max(lo + 600, root + 1200 * Math.log2(maxP));
+  state.tuning.overtoneMinPartial = minP;
+  state.tuning.overtoneMaxPartial = maxP;
+  state.tuning.minCents = Math.min(8400, Math.max(1200, lo));
+  state.tuning.maxCents = Math.min(9600, Math.max(state.tuning.minCents + 600, hi));
 }
 
 function populateSemitoneSelect(selectEl, minOctave = 1, maxOctave = 7) {
@@ -164,6 +177,9 @@ function initApp() {
   const ctrlRadialAmount = document.getElementById('ctrl-radial-amount');
   const radialAmountValue = document.getElementById('radial-amount-value');
   const ctrlSnapEnabled = document.getElementById('ctrl-snap-enabled');
+  const looseSnapWrap = document.getElementById('loose-snap-wrap');
+  const ctrlLooseSnap = document.getElementById('ctrl-loose-snap');
+  const snapRadiusWrap = document.getElementById('snap-radius-wrap');
   const ctrlSnapRadius = document.getElementById('ctrl-snap-radius');
   const snapRadiusValue = document.getElementById('snap-radius-value');
   const ctrlTrailEnabled = document.getElementById('ctrl-trail-enabled');
@@ -183,8 +199,12 @@ function initApp() {
 
   const overtoneBar = document.getElementById('overtone-bar');
   const ctrlOvertoneRoot = document.getElementById('ctrl-overtone-root');
-  const ctrlOvertoneCount = document.getElementById('ctrl-overtone-count');
-  const overtoneCountValue = document.getElementById('overtone-count-value');
+  const ctrlOvertoneMin = document.getElementById('ctrl-overtone-min');
+  const ctrlOvertoneMax = document.getElementById('ctrl-overtone-max');
+  const ctrlBendUp = document.getElementById('ctrl-bend-up');
+  const bendUpValue = document.getElementById('bend-up-value');
+  const ctrlBendDown = document.getElementById('ctrl-bend-down');
+  const bendDownValue = document.getElementById('bend-down-value');
   const overtoneInfo = document.getElementById('overtone-info');
 
   populateSemitoneSelect(ctrlMinNote, 1, 7);
@@ -435,8 +455,19 @@ function initApp() {
     if (radialAmountValue) {
       radialAmountValue.textContent = `${Math.round((state.input.radialAmount ?? 0.5) * 100)} %`;
     }
+    const isOvertone = state.tuning.divisionId === OVERTONE_DIVISION_ID;
     if (ctrlSnapEnabled) {
       ctrlSnapEnabled.checked = Boolean(state.input.snapEnabled);
+    }
+    if (looseSnapWrap) {
+      looseSnapWrap.hidden = isOvertone;
+    }
+    if (ctrlLooseSnap) {
+      ctrlLooseSnap.checked = Boolean(state.input.looseSnap);
+      ctrlLooseSnap.disabled = !state.input.snapEnabled;
+    }
+    if (snapRadiusWrap) {
+      snapRadiusWrap.hidden = isOvertone;
     }
     if (ctrlSnapRadius) {
       ctrlSnapRadius.value = String(state.input.snapRadiusCents);
@@ -478,16 +509,29 @@ function initApp() {
       turnsLabel.textContent = `${turns.toFixed(1)} Dreh.`;
     }
 
-    const isOvertone = state.tuning.divisionId === OVERTONE_DIVISION_ID;
     if (overtoneBar) {
       overtoneBar.hidden = !isOvertone;
     }
     selectClosestOption(ctrlOvertoneRoot, state.tuning.overtoneRootCents);
-    if (ctrlOvertoneCount) {
-      ctrlOvertoneCount.value = String(state.tuning.overtoneCount);
+    if (ctrlOvertoneMin && document.activeElement !== ctrlOvertoneMin) {
+      ctrlOvertoneMin.value = String(state.tuning.overtoneMinPartial);
     }
-    if (overtoneCountValue) {
-      overtoneCountValue.textContent = String(state.tuning.overtoneCount);
+    if (ctrlOvertoneMax && document.activeElement !== ctrlOvertoneMax) {
+      ctrlOvertoneMax.value = String(state.tuning.overtoneMaxPartial);
+    }
+    if (ctrlBendUp) {
+      ctrlBendUp.value = String(Math.round((state.input.overtoneBendRatioUp ?? 0.45) * 100));
+      ctrlBendUp.disabled = !state.input.snapEnabled;
+    }
+    if (bendUpValue) {
+      bendUpValue.textContent = `${Math.round((state.input.overtoneBendRatioUp ?? 0.45) * 100)} %`;
+    }
+    if (ctrlBendDown) {
+      ctrlBendDown.value = String(Math.round((state.input.overtoneBendRatioDown ?? 0.35) * 100));
+      ctrlBendDown.disabled = !state.input.snapEnabled;
+    }
+    if (bendDownValue) {
+      bendDownValue.textContent = `${Math.round((state.input.overtoneBendRatioDown ?? 0.35) * 100)} %`;
     }
     if (overtoneInfo) {
       const rootHz = centsToFrequency(state.tuning.overtoneRootCents, state.tuning);
@@ -1043,10 +1087,7 @@ function initApp() {
   ctrlDivision?.addEventListener('change', () => {
     state.tuning.divisionId = ctrlDivision.value;
     if (state.tuning.divisionId === OVERTONE_DIVISION_ID) {
-      // Beim Wechsel auf Naturtöne Grundton auf aktuellen Bereichsstart setzen, falls außerhalb
-      if (state.tuning.overtoneRootCents < state.tuning.minCents || state.tuning.overtoneRootCents > state.tuning.maxCents - 1200) {
-        state.tuning.overtoneRootCents = state.tuning.minCents;
-      }
+      syncOvertoneRangeToState(state);
     }
     if (state.training.mode !== 'free') {
       session.nextTask(getActiveDivision(state));
@@ -1069,6 +1110,10 @@ function initApp() {
   });
   ctrlSnapEnabled?.addEventListener('change', () => {
     state.input.snapEnabled = ctrlSnapEnabled.checked;
+    syncAll({ broadcast: true, persist: true });
+  });
+  ctrlLooseSnap?.addEventListener('change', () => {
+    state.input.looseSnap = ctrlLooseSnap.checked;
     syncAll({ broadcast: true, persist: true });
   });
   ctrlSnapRadius?.addEventListener('input', () => {
@@ -1130,23 +1175,44 @@ function initApp() {
     syncAll({ broadcast: true, persist: true });
   });
 
-  // Oberton-Steuerung
+  // Oberton-Steuerung (unbeschränkt Von–Bis + asymmetrischer Bend-Ratio)
   ctrlOvertoneRoot?.addEventListener('change', () => {
-    const rootCents = Number(ctrlOvertoneRoot.value);
-    state.tuning.overtoneRootCents = rootCents;
-    if (rootCents < state.tuning.minCents) {
-      state.tuning.minCents = rootCents;
+    state.tuning.overtoneRootCents = Number(ctrlOvertoneRoot.value);
+    syncOvertoneRangeToState(state);
+    syncAll({ broadcast: true, persist: true });
+  });
+  ctrlOvertoneMin?.addEventListener('change', () => {
+    const minP = Math.round(Number(ctrlOvertoneMin.value));
+    if (Number.isFinite(minP)) {
+      state.tuning.overtoneMinPartial = Math.min(1024, Math.max(1, minP));
+      if (state.tuning.overtoneMaxPartial <= state.tuning.overtoneMinPartial) {
+        state.tuning.overtoneMaxPartial = state.tuning.overtoneMinPartial + 1;
+      }
+      syncOvertoneRangeToState(state);
+      syncAll({ broadcast: true, persist: true });
     }
-    if (rootCents + 1200 > state.tuning.maxCents) {
-      state.tuning.maxCents = Math.min(9600, rootCents + 4800);
+  });
+  ctrlOvertoneMax?.addEventListener('change', () => {
+    const maxP = Math.round(Number(ctrlOvertoneMax.value));
+    if (Number.isFinite(maxP)) {
+      state.tuning.overtoneMaxPartial = Math.min(2048, Math.max(state.tuning.overtoneMinPartial + 1, maxP));
+      syncOvertoneRangeToState(state);
+      syncAll({ broadcast: true, persist: true });
+    }
+  });
+  ctrlBendUp?.addEventListener('input', () => {
+    const pct = Number(ctrlBendUp.value);
+    state.input.overtoneBendRatioUp = pct / 100;
+    if (bendUpValue) {
+      bendUpValue.textContent = `${pct} %`;
     }
     syncAll({ broadcast: true, persist: true });
   });
-  ctrlOvertoneCount?.addEventListener('input', () => {
-    const count = Number(ctrlOvertoneCount.value);
-    state.tuning.overtoneCount = count;
-    if (overtoneCountValue) {
-      overtoneCountValue.textContent = String(count);
+  ctrlBendDown?.addEventListener('input', () => {
+    const pct = Number(ctrlBendDown.value);
+    state.input.overtoneBendRatioDown = pct / 100;
+    if (bendDownValue) {
+      bendDownValue.textContent = `${pct} %`;
     }
     syncAll({ broadcast: true, persist: true });
   });

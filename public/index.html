@@ -124,7 +124,6 @@
               <select id="ctrl-radial-target">
                 <option value="filterCutoff" selected>Filter-Cutoff</option>
                 <option value="harmonics">Harmonics</option>
-                <option value="detune">Detune (Verstimmung)</option>
                 <option value="vibrato">Vibrato</option>
               </select>
             </label>
@@ -139,7 +138,12 @@
               <span>Snap</span>
             </label>
 
-            <label class="field field-compact" title="Fangradius in Cent um jeden Knoten (auch auf der Helix sichtbar)">
+            <label class="toggle" id="loose-snap-wrap" title="Nach initialem Snap entlang der Helix frei detunen/benden">
+              <input id="ctrl-loose-snap" type="checkbox" />
+              <span>Legeres Snap</span>
+            </label>
+
+            <label class="field field-compact" id="snap-radius-wrap" title="Fangradius in Cent um jeden Knoten (auch auf der Helix sichtbar)">
               <span>Snap-Radius: <strong id="snap-radius-value">35¢</strong></span>
               <input id="ctrl-snap-radius" type="range" min="0" max="80" value="35" />
             </label>
@@ -189,9 +193,21 @@
               <span>Grundton (f₀)</span>
               <select id="ctrl-overtone-root"></select>
             </label>
-            <label class="field field-compact">
-              <span>Naturtöne: <strong id="overtone-count-value">16</strong></span>
-              <input id="ctrl-overtone-count" type="range" min="4" max="32" value="16" />
+            <label class="field">
+              <span>Von Oberton</span>
+              <input id="ctrl-overtone-min" type="number" min="1" max="1024" step="1" value="1" />
+            </label>
+            <label class="field">
+              <span>Bis Oberton</span>
+              <input id="ctrl-overtone-max" type="number" min="2" max="2048" step="1" value="16" />
+            </label>
+            <label class="field field-compact" title="Relativer Bend-Spielraum nach oben (Anteil des Abstands zum nächsten höheren Oberton)">
+              <span>Bend ↑: <strong id="bend-up-value">45 %</strong></span>
+              <input id="ctrl-bend-up" type="range" min="0" max="90" value="45" />
+            </label>
+            <label class="field field-compact" title="Relativer Bend-Spielraum nach unten (Anteil des Abstands zum nächsten tieferen Oberton)">
+              <span>Bend ↓: <strong id="bend-down-value">35 %</strong></span>
+              <input id="ctrl-bend-down" type="range" min="0" max="90" value="35" />
             </label>
             <span class="modal-hint" id="overtone-info">f₀ = 65.4 Hz</span>
           </div>

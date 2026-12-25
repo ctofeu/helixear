@@ -8,7 +8,7 @@ const LAYOUT_MODES = new Set(['split', 'tabs', 'popout']);
 const ACTIVE_TABS = new Set(['spiral', 'dsp']);
 const TRAINING_MODES = new Set(['free', 'absolute', 'relative', 'sequence', 'interval', 'chord']);
 const RETRY_BEHAVIORS = new Set(['reveal', 'repeat', 'adaptive']);
-const RADIAL_TARGETS = new Set(['filterCutoff', 'harmonics', 'detune', 'vibrato']);
+const RADIAL_TARGETS = new Set(['filterCutoff', 'harmonics', 'vibrato']);
 const RANGE_UNITS = new Set(['note', 'hz']);
 const WAVEFORMS = new Set(['sine', 'triangle', 'sawtooth', 'square']);
 const FILTER_TYPES = new Set(['lowpass', 'bandpass', 'highpass']);
@@ -65,12 +65,16 @@ export function createDefaultState() {
       maxCents: 7200, // C6
       rangeUnit: 'note',
       overtoneRootCents: 2400, // C2
-      overtoneCount: 16,
+      overtoneMinPartial: 1,
+      overtoneMaxPartial: 16,
       customDivisions: [],
     },
     input: {
       snapEnabled: true,
+      looseSnap: false,
       snapRadiusCents: 35,
+      overtoneBendRatioUp: 0.45,
+      overtoneBendRatioDown: 0.35,
       radialTarget: 'filterCutoff',
       radialAmount: 0.5,
       showSpiralTrail: true,
@@ -185,6 +189,11 @@ export function migrateState(raw) {
 
   const minCents = clamp(tuning.minCents, 1200, 8400, defaults.tuning.minCents);
   const maxCents = clamp(tuning.maxCents, minCents + 600, 9600, Math.max(minCents + 600, defaults.tuning.maxCents));
+  const overtoneMinPartial = Math.round(clamp(tuning.overtoneMinPartial, 1, 1024, defaults.tuning.overtoneMinPartial));
+  const rawOvertoneMax = tuning.overtoneMaxPartial !== undefined
+    ? tuning.overtoneMaxPartial
+    : (tuning.overtoneCount !== undefined ? overtoneMinPartial + Number(tuning.overtoneCount) - 1 : defaults.tuning.overtoneMaxPartial);
+  const overtoneMaxPartial = Math.round(clamp(rawOvertoneMax, overtoneMinPartial + 1, 2048, Math.max(overtoneMinPartial + 1, defaults.tuning.overtoneMaxPartial)));
 
   return {
     layout: {
@@ -202,12 +211,16 @@ export function migrateState(raw) {
       maxCents,
       rangeUnit: pickEnum(tuning.rangeUnit, RANGE_UNITS, defaults.tuning.rangeUnit),
       overtoneRootCents: clamp(tuning.overtoneRootCents, 1200, 7200, defaults.tuning.overtoneRootCents),
-      overtoneCount: Math.round(clamp(tuning.overtoneCount, 4, 32, defaults.tuning.overtoneCount)),
+      overtoneMinPartial,
+      overtoneMaxPartial,
       customDivisions: normalizeCustomDivisions(tuning.customDivisions),
     },
     input: {
       snapEnabled: typeof input.snapEnabled === 'boolean' ? input.snapEnabled : defaults.input.snapEnabled,
+      looseSnap: typeof input.looseSnap === 'boolean' ? input.looseSnap : defaults.input.looseSnap,
       snapRadiusCents: clamp(input.snapRadiusCents, 0, 200, defaults.input.snapRadiusCents),
+      overtoneBendRatioUp: clamp(input.overtoneBendRatioUp, 0, 0.95, defaults.input.overtoneBendRatioUp),
+      overtoneBendRatioDown: clamp(input.overtoneBendRatioDown, 0, 0.95, defaults.input.overtoneBendRatioDown),
       radialTarget: pickEnum(input.radialTarget, RADIAL_TARGETS, defaults.input.radialTarget),
       radialAmount: clamp(input.radialAmount, 0, 1, defaults.input.radialAmount),
       showSpiralTrail: typeof input.showSpiralTrail === 'boolean' ? input.showSpiralTrail : defaults.input.showSpiralTrail,

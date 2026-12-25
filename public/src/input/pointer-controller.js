@@ -1,6 +1,10 @@
-import { applyOvertoneSnap, applySnap } from '../core/tuning.js';
-import { computeDraggedCents, pointToSpiralHit } from '../ui/spiral-geometry.js';
+import { applySnap, resolveOvertoneBend } from '../core/tuning.js';
+import { computeDraggedCents, computeLaneRadialNorm, pointToSpiralHit } from '../ui/spiral-geometry.js';
 import { DoubleTapDetector } from './double-tap.js';
+
+function clamp(value, min, max) {
+  return Math.min(max, Math.max(min, value));
+}
 
 export class PointerController {
   constructor(canvas, {
@@ -46,21 +50,6 @@ export class PointerController {
     };
   }
 
-  _snap(rawCents) {
-    const input = this.getInputConfig();
-    const overtoneNodes = this.getOvertoneNodes ? this.getOvertoneNodes() : null;
-    if (Array.isArray(overtoneNodes) && overtoneNodes.length > 0) {
-      return applyOvertoneSnap(rawCents, overtoneNodes, {
-        enabled: input.snapEnabled,
-        radiusCents: input.snapRadiusCents,
-      });
-    }
-    return applySnap(rawCents, this.getDivision(), {
-      enabled: input.snapEnabled,
-      radiusCents: input.snapRadiusCents,
-    });
-  }
-
   handlePointerDown(event) {
     event.preventDefault();
     try {
@@ -72,13 +61,38 @@ export class PointerController {
     const { x, y } = this._localCoords(event);
     const layout = this.getLayout();
     const hit = pointToSpiralHit(x, y, layout);
-    const snapResult = this._snap(hit.rawCents);
+    const input = this.getInputConfig();
+    const overtoneNodes = this.getOvertoneNodes ? this.getOvertoneNodes() : null;
+
+    let snapResult;
+    let overtoneAnchorIndex = null;
+    if (Array.isArray(overtoneNodes) && overtoneNodes.length > 0) {
+      snapResult = resolveOvertoneBend({
+        rawCents: hit.rawCents,
+        anchorIndex: null,
+        overtoneNodes,
+        bendRatioUp: input.overtoneBendRatioUp,
+        bendRatioDown: input.overtoneBendRatioDown,
+        snapEnabled: input.snapEnabled,
+      });
+      overtoneAnchorIndex = snapResult.anchorIndex;
+    } else {
+      snapResult = applySnap(hit.rawCents, this.getDivision(), {
+        enabled: input.snapEnabled,
+        radiusCents: input.snapRadiusCents,
+      });
+    }
 
     const voiceId = `ptr-${event.pointerId}`;
     this.activePointers.set(event.pointerId, {
       voiceId,
       prevRawAngle: hit.rawAngle,
       prevRawCents: hit.rawCents,
+      initialRawCents: hit.rawCents,
+      initialOutputCents: snapResult.outputCents,
+      initialSnapped: snapResult.snapped,
+      initialNearest: snapResult.nearest,
+      overtoneAnchorIndex,
     });
 
     if (this.onDoubleTap) {
@@ -96,9 +110,10 @@ export class PointerController {
       pointerId: event.pointerId,
       rawCents: hit.rawCents,
       outputCents: snapResult.outputCents,
+      anchorCents: snapResult.snapped ? snapResult.outputCents : null,
       snapped: snapResult.snapped,
       nearest: snapResult.nearest,
-      radialNorm: hit.radialNorm,
+      radialNorm: computeLaneRadialNorm(hit.dist, snapResult.outputCents, layout),
       x,
       y,
       source: 'pointer',
@@ -129,16 +144,55 @@ export class PointerController {
     entry.prevRawAngle = hit.rawAngle;
     entry.prevRawCents = draggedRawCents;
 
-    const snapResult = this._snap(draggedRawCents);
+    const input = this.getInputConfig();
+    const overtoneNodes = this.getOvertoneNodes ? this.getOvertoneNodes() : null;
+    let snapResult;
+    let anchorCents = null;
+
+    if (Array.isArray(overtoneNodes) && overtoneNodes.length > 0) {
+      snapResult = resolveOvertoneBend({
+        rawCents: draggedRawCents,
+        anchorIndex: entry.overtoneAnchorIndex,
+        overtoneNodes,
+        bendRatioUp: input.overtoneBendRatioUp,
+        bendRatioDown: input.overtoneBendRatioDown,
+        snapEnabled: input.snapEnabled,
+      });
+      entry.overtoneAnchorIndex = snapResult.anchorIndex;
+      anchorCents = snapResult.anchorCents ?? null;
+    } else if (input.snapEnabled && input.looseSnap && entry.initialSnapped) {
+      // Legeres Snap: nach initialem Einrasten frei entlang der Helix detunen/benden
+      const deltaCents = draggedRawCents - entry.initialRawCents;
+      const bentCents = clamp(entry.initialOutputCents + deltaCents, layout.minCents, layout.maxCents);
+      snapResult = {
+        snapped: Math.abs(deltaCents) < 0.5,
+        outputCents: bentCents,
+        rawCents: draggedRawCents,
+        nearest: {
+          ...entry.initialNearest,
+          deltaCents: bentCents - entry.initialOutputCents,
+        },
+      };
+      anchorCents = entry.initialOutputCents;
+    } else {
+      snapResult = applySnap(draggedRawCents, this.getDivision(), {
+        enabled: input.snapEnabled,
+        radiusCents: input.snapRadiusCents,
+      });
+      anchorCents = snapResult.snapped ? snapResult.outputCents : null;
+    }
+
+    const radialNorm = computeLaneRadialNorm(hit.dist, draggedRawCents, layout);
 
     this.onVoiceMove?.({
       voiceId: entry.voiceId,
       pointerId: event.pointerId,
       rawCents: draggedRawCents,
       outputCents: snapResult.outputCents,
+      anchorCents,
       snapped: snapResult.snapped,
       nearest: snapResult.nearest,
-      radialNorm: hit.radialNorm,
+      radialNorm,
       x,
       y,
       source: 'pointer',

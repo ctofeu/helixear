@@ -91,6 +91,12 @@ export function centsToSpiralPoint(absCents, layout) {
   };
 }
 
+export function computeLaneRadialNorm(dist, referenceCents, layout) {
+  const centerRadius = centsToSpiralPoint(referenceCents, layout).radius;
+  const halfLane = Math.max(8, layout.turnSpacing * 0.5);
+  return clamp((dist - (centerRadius - halfLane)) / (halfLane * 2), 0, 1);
+}
+
 export function pointToSpiralHit(x, y, layout) {
   const dx = x - layout.cx;
   const dy = y - layout.cy;
@@ -107,8 +113,8 @@ export function pointToSpiralHit(x, y, layout) {
   const exactAbsTurn = clamp(turnIndex + fractionalTurn, layout.minTurnOffset, layout.maxTurnOffset);
   const rawCents = (exactAbsTurn / layout.turnsPerOctave) * CENTS_PER_OCTAVE;
 
-  const radialSpan = Math.max(1, layout.maxRadius - layout.minRadius);
-  const radialNorm = clamp((dist - layout.minRadius) / radialSpan, 0, 1);
+  // Windungs-relatives Radial-Ziel: Grenzen sind die Mittellinien bis zur nächsten Helix-Linie (±0.5 * turnSpacing)
+  const radialNorm = computeLaneRadialNorm(dist, rawCents, layout);
 
   return {
     rawCents,
@@ -131,7 +137,8 @@ export function buildSpiralNodes(division, layout, overtoneConfig = null) {
   if (overtoneConfig?.enabled) {
     const partials = buildOvertoneNodes({
       rootCents: overtoneConfig.rootCents,
-      count: overtoneConfig.count,
+      minPartial: overtoneConfig.minPartial ?? 1,
+      maxPartial: overtoneConfig.maxPartial ?? overtoneConfig.count ?? 16,
       minCents: layout.minCents,
       maxCents: layout.maxCents,
     });

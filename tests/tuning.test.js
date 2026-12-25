@@ -9,11 +9,13 @@ import {
   buildOvertoneNodes,
   centsToFrequency,
   centsToSpiralAngle,
+  computeOvertoneBendBounds,
   createCustomDivision,
   createEdoDivision,
   findNearestNode,
   formatCentsAsNote,
   frequencyToCents,
+  resolveOvertoneBend,
   spiralAngleToCents,
 } from '../public/src/core/tuning.js';
 
@@ -118,4 +120,80 @@ test('buildOvertoneNodes, applyOvertoneSnap und formatCentsAsNote berechnen Natu
   assert.equal(snapped.snapped, true);
   assert.equal(snapped.nearest.partial, 2);
   assert.ok(Math.abs(snapped.outputCents - 3600) < EPS);
+
+  // Unbeschränkte Von–Bis-Auswahl (z. B. 4..64)
+  const slice = buildOvertoneNodes({ rootCents: 2400, minPartial: 4, maxPartial: 64 });
+  assert.equal(slice.length, 61);
+  assert.equal(slice[0].partial, 4);
+  assert.equal(slice[60].partial, 64);
+  assert.ok(slice[0].intensity > slice[60].intensity);
+});
+
+test('resolveOvertoneBend erzwingt klaren Erst-Snap, asymmetrische Bend-Ratio & relativen Spielraum', () => {
+  const nodes = buildOvertoneNodes({ rootCents: 2400, minPartial: 1, maxPartial: 16 });
+  // Erst-Snap auch weit zwischen 1. und 2. Oberton (Abstand 1200¢ -> 2400..3600)
+  const initial = resolveOvertoneBend({
+    rawCents: 2800,
+    anchorIndex: null,
+    overtoneNodes: nodes,
+    bendRatioUp: 0.5,
+    bendRatioDown: 0.25,
+    snapEnabled: true,
+  });
+  assert.equal(initial.snapped, true);
+  assert.equal(initial.anchorIndex, 0);
+  assert.equal(initial.outputCents, 2400);
+
+  // Bend nach oben innerhalb 50 % von 1200¢ (600¢)
+  const bentUp = resolveOvertoneBend({
+    rawCents: 2950,
+    anchorIndex: 0,
+    overtoneNodes: nodes,
+    bendRatioUp: 0.5,
+    bendRatioDown: 0.25,
+    snapEnabled: true,
+  });
+  assert.equal(bentUp.snapped, false);
+  assert.equal(bentUp.outputCents, 2950);
+  assert.equal(bentUp.anchorIndex, 0);
+
+  // Überschreiten nach oben -> zweiter Snap auf 2. Oberton (3600¢)
+  const snappedNext = resolveOvertoneBend({
+    rawCents: 3050,
+    anchorIndex: 0,
+    overtoneNodes: nodes,
+    bendRatioUp: 0.5,
+    bendRatioDown: 0.25,
+    snapEnabled: true,
+  });
+  assert.equal(snappedNext.snapped, true);
+  assert.equal(snappedNext.anchorIndex, 1);
+  assert.equal(snappedNext.outputCents, 3600);
+
+  // Asymmetrie nach unten bei Oberton 2 (gapDown = 1200¢ -> maxBendDown = 300¢)
+  const bentDownOk = resolveOvertoneBend({
+    rawCents: 3320,
+    anchorIndex: 1,
+    overtoneNodes: nodes,
+    bendRatioUp: 0.5,
+    bendRatioDown: 0.25,
+    snapEnabled: true,
+  });
+  assert.equal(bentDownOk.snapped, false);
+
+  const snappedDown = resolveOvertoneBend({
+    rawCents: 3250,
+    anchorIndex: 1,
+    overtoneNodes: nodes,
+    bendRatioUp: 0.5,
+    bendRatioDown: 0.25,
+    snapEnabled: true,
+  });
+  assert.equal(snappedDown.snapped, true);
+  assert.equal(snappedDown.anchorIndex, 0);
+
+  // Engere obere Obertöne haben automatisch kleineren absoluten Bend-Bereich
+  const lowBounds = computeOvertoneBendBounds(0, nodes, { bendRatioUp: 0.45, bendRatioDown: 0.35 });
+  const highBounds = computeOvertoneBendBounds(14, nodes, { bendRatioUp: 0.45, bendRatioDown: 0.35 });
+  assert.ok(highBounds.maxBendUp < lowBounds.maxBendUp * 0.15);
 });

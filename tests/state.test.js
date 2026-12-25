@@ -77,6 +77,17 @@ test('migrateState klemmt Grenzwerte und bereinigt ungültige Enums', () => {
   assert.equal(migrated.training.retryExhaustedBehavior, 'reveal');
   assert.equal(migrated.training.minOctave, 6);
   assert.equal(migrated.training.maxOctave, 6);
+
+  // Migration alter Felder: detune -> filterCutoff, overtoneCount -> overtoneMaxPartial
+  const legacy = migrateState({
+    tuning: { overtoneMinPartial: 1, overtoneCount: 24 },
+    input: { radialTarget: 'detune', looseSnap: true, overtoneBendRatioUp: 0.6, overtoneBendRatioDown: 0.2 },
+  });
+  assert.equal(legacy.tuning.overtoneMaxPartial, 24);
+  assert.equal(legacy.input.radialTarget, 'filterCutoff');
+  assert.equal(legacy.input.looseSnap, true);
+  assert.equal(legacy.input.overtoneBendRatioUp, 0.6);
+  assert.equal(legacy.input.overtoneBendRatioDown, 0.2);
 });
 
 test('Export/Import-Envelope unterstützt Roundtrip und lehnt ungültige Daten ab', () => {

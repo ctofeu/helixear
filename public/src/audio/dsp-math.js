@@ -61,18 +61,6 @@ export function computeRadialModulation(radialNorm, radialTarget, profile, radia
     };
   }
 
-  if (radialTarget === 'detune') {
-    return {
-      radialNorm: r,
-      cutoffHz: baseCutoff,
-      subLevel: baseSubLevel,
-      osc2Level: baseOsc2Level,
-      osc2DetuneCents: clampNumber(baseOsc2Detune + (r - 0.5) * 80 * amt, -100, 100, baseOsc2Detune),
-      pitchOffsetCents: (r - 0.5) * 48 * amt,
-      vibratoDepthCents: baseVibratoDepth,
-    };
-  }
-
   if (radialTarget === 'vibrato') {
     return {
       radialNorm: r,

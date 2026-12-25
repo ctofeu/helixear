@@ -165,29 +165,35 @@ export function formatCentsAsNote(absCents) {
 
 export function buildOvertoneNodes({
   rootCents = 2400,
+  minPartial = 1,
+  maxPartial = undefined,
   count = 16,
-  minCents = 2400,
-  maxCents = 7200,
+  minCents = Number.NEGATIVE_INFINITY,
+  maxCents = Number.POSITIVE_INFINITY,
 } = {}) {
-  const safeCount = Math.max(1, Math.min(64, Math.round(Number(count) || 16)));
+  const safeMinPartial = Math.max(1, Math.min(1024, Math.round(Number(minPartial) || 1)));
+  const rawMax = maxPartial !== undefined
+    ? Number(maxPartial)
+    : safeMinPartial + Math.max(1, Math.round(Number(count) || 16)) - 1;
+  const safeMaxPartial = Math.max(safeMinPartial, Math.min(2048, Math.round(rawMax || safeMinPartial)));
   const safeRoot = Number.isFinite(rootCents) ? rootCents : 2400;
-  const safeMin = Number.isFinite(minCents) ? minCents : safeRoot;
-  const safeMax = Number.isFinite(maxCents) ? maxCents : safeRoot + 4800;
+  const safeMin = Number.isFinite(minCents) ? minCents : Number.NEGATIVE_INFINITY;
+  const safeMax = Number.isFinite(maxCents) ? maxCents : Number.POSITIVE_INFINITY;
 
   const nodes = [];
-  for (let partial = 1; partial <= safeCount; partial += 1) {
+  for (let partial = safeMinPartial; partial <= safeMaxPartial; partial += 1) {
     const absCents = safeRoot + CENTS_PER_OCTAVE * Math.log2(partial);
     if (absCents < safeMin - 1e-6 || absCents > safeMax + 1e-6) {
       continue;
     }
     const octave = Math.floor(absCents / CENTS_PER_OCTAVE);
-    const intensity = Math.pow(1 / partial, 0.38);
+    const intensity = Math.pow(safeMinPartial / partial, 0.38);
     nodes.push({
       partial,
       absCents,
       nodeCents: absCents,
       octave,
-      stepIndex: partial - 1,
+      stepIndex: partial - safeMinPartial,
       label: String(partial),
       isRoot: partial === 1,
       intensity,
@@ -202,20 +208,166 @@ export function findNearestOvertoneNode(absCents, overtoneNodes = []) {
   }
 
   let best = null;
-  for (const node of overtoneNodes) {
+  let bestIndex = 0;
+  for (let i = 0; i < overtoneNodes.length; i += 1) {
+    const node = overtoneNodes[i];
     const deltaCents = absCents - node.absCents;
     if (best === null || Math.abs(deltaCents) < Math.abs(best.deltaCents)) {
+      bestIndex = i;
       best = {
         nodeCents: node.absCents,
         octave: node.octave,
         stepIndex: node.stepIndex,
         partial: node.partial,
+        index: i,
         label: `#${node.partial}`,
         deltaCents,
       };
     }
   }
+  if (best) {
+    best.index = bestIndex;
+  }
   return best;
+}
+
+export function computeOvertoneBendBounds(index, overtoneNodes, { bendRatioUp = 0.45, bendRatioDown = 0.35 } = {}) {
+  const node = overtoneNodes[index];
+  if (!node) {
+    return { gapUp: 0, gapDown: 0, maxBendUp: 0, maxBendDown: 0 };
+  }
+  const prev = index > 0 ? overtoneNodes[index - 1] : null;
+  const next = index < overtoneNodes.length - 1 ? overtoneNodes[index + 1] : null;
+  const gapUp = next
+    ? next.absCents - node.absCents
+    : CENTS_PER_OCTAVE * Math.log2((node.partial + 1) / node.partial);
+  const gapDown = prev
+    ? node.absCents - prev.absCents
+    : (node.partial > 1 ? CENTS_PER_OCTAVE * Math.log2(node.partial / (node.partial - 1)) : gapUp);
+
+  const ratioUp = Math.min(0.95, Math.max(0, Number(bendRatioUp) || 0));
+  const ratioDown = Math.min(0.95, Math.max(0, Number(bendRatioDown) || 0));
+
+  return {
+    gapUp,
+    gapDown,
+    maxBendUp: gapUp * ratioUp,
+    maxBendDown: gapDown * ratioDown,
+  };
+}
+
+export function resolveOvertoneBend({
+  rawCents,
+  anchorIndex = null,
+  overtoneNodes = [],
+  bendRatioUp = 0.45,
+  bendRatioDown = 0.35,
+  snapEnabled = true,
+}) {
+  if (!Array.isArray(overtoneNodes) || overtoneNodes.length === 0) {
+    return {
+      snapped: false,
+      outputCents: rawCents,
+      rawCents,
+      nearest: findNearestNode(rawCents, PRESET_DIVISIONS['12-tet']),
+      anchorIndex: null,
+      inBendZone: false,
+    };
+  }
+
+  if (!snapEnabled) {
+    const nearest = findNearestOvertoneNode(rawCents, overtoneNodes);
+    return {
+      snapped: false,
+      outputCents: rawCents,
+      rawCents,
+      nearest,
+      anchorIndex: null,
+      inBendZone: false,
+    };
+  }
+
+  // Initialer Snap: immer klar auf den nächstgelegenen Oberton einrasten
+  if (anchorIndex === null || anchorIndex < 0 || anchorIndex >= overtoneNodes.length) {
+    const nearest = findNearestOvertoneNode(rawCents, overtoneNodes);
+    return {
+      snapped: true,
+      outputCents: nearest.nodeCents,
+      rawCents,
+      nearest,
+      anchorIndex: nearest.index,
+      anchorCents: nearest.nodeCents,
+      inBendZone: false,
+    };
+  }
+
+  const anchor = overtoneNodes[anchorIndex];
+  const bounds = computeOvertoneBendBounds(anchorIndex, overtoneNodes, { bendRatioUp, bendRatioDown });
+  const delta = rawCents - anchor.absCents;
+
+  // Innerhalb der asymmetrischen Bend-Zone -> freies Benden vom Anker-Oberton aus
+  if ((delta >= 0 && delta <= bounds.maxBendUp) || (delta < 0 && -delta <= bounds.maxBendDown)) {
+    return {
+      snapped: false,
+      outputCents: rawCents,
+      rawCents,
+      nearest: {
+        nodeCents: anchor.absCents,
+        octave: anchor.octave,
+        stepIndex: anchor.stepIndex,
+        partial: anchor.partial,
+        index: anchorIndex,
+        label: `#${anchor.partial}`,
+        deltaCents: delta,
+      },
+      anchorIndex,
+      anchorCents: anchor.absCents,
+      inBendZone: Math.abs(delta) > 0.25,
+    };
+  }
+
+  // Grenze überschritten -> zweiter Snap auf den nächsten erreichten Oberton
+  let nextIndex = anchorIndex;
+  if (delta > 0) {
+    nextIndex = Math.min(overtoneNodes.length - 1, anchorIndex + 1);
+    while (nextIndex < overtoneNodes.length - 1 && rawCents > overtoneNodes[nextIndex].absCents) {
+      const nextBounds = computeOvertoneBendBounds(nextIndex, overtoneNodes, { bendRatioUp, bendRatioDown });
+      if (rawCents - overtoneNodes[nextIndex].absCents > nextBounds.maxBendUp) {
+        nextIndex += 1;
+      } else {
+        break;
+      }
+    }
+  } else {
+    nextIndex = Math.max(0, anchorIndex - 1);
+    while (nextIndex > 0 && rawCents < overtoneNodes[nextIndex].absCents) {
+      const prevBounds = computeOvertoneBendBounds(nextIndex, overtoneNodes, { bendRatioUp, bendRatioDown });
+      if (overtoneNodes[nextIndex].absCents - rawCents > prevBounds.maxBendDown) {
+        nextIndex -= 1;
+      } else {
+        break;
+      }
+    }
+  }
+
+  const nextNode = overtoneNodes[nextIndex];
+  return {
+    snapped: true,
+    outputCents: nextNode.absCents,
+    rawCents,
+    nearest: {
+      nodeCents: nextNode.absCents,
+      octave: nextNode.octave,
+      stepIndex: nextNode.stepIndex,
+      partial: nextNode.partial,
+      index: nextIndex,
+      label: `#${nextNode.partial}`,
+      deltaCents: rawCents - nextNode.absCents,
+    },
+    anchorIndex: nextIndex,
+    anchorCents: nextNode.absCents,
+    inBendZone: false,
+  };
 }
 
 export function applyOvertoneSnap(absCents, overtoneNodes, { enabled = true, radiusCents = 35 } = {}) {

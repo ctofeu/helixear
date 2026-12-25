@@ -5,6 +5,7 @@ import {
   buildSpiralNodes,
   centsToSpiralPoint,
   computeDraggedCents,
+  computeLaneRadialNorm,
   computeSpiralLayout,
   normalizeAngleDelta,
   pointToSpiralHit,
@@ -37,11 +38,13 @@ test('centsToSpiralPoint und pointToSpiralHit sind über mehrere Oktaven konsist
   assert.ok(pDs4.angle > pC4.angle);
   assert.ok(pDs4.x > layout.cx);
 
-  // radialNorm wächst monoton von innen (0) nach außen (1)
-  const innerHit = pointToSpiralHit(layout.cx, layout.cy - layout.minRadius * 0.5, layout);
-  const outerHit = pointToSpiralHit(layout.cx, layout.cy - layout.maxRadius * 1.2, layout);
-  assert.equal(innerHit.radialNorm, 0);
-  assert.equal(outerHit.radialNorm, 1);
+  // Windungs-relatives radialNorm: direkt auf der Bahn = 0.5, innere Grenze = 0, äußere Grenze = 1
+  for (const cents of [2400, 4800, 6000]) {
+    const pt = centsToSpiralPoint(cents, layout);
+    assert.ok(Math.abs(computeLaneRadialNorm(pt.radius, cents, layout) - 0.5) < EPS);
+    assert.ok(Math.abs(computeLaneRadialNorm(pt.radius - layout.turnSpacing * 0.5, cents, layout) - 0) < EPS);
+    assert.ok(Math.abs(computeLaneRadialNorm(pt.radius + layout.turnSpacing * 0.5, cents, layout) - 1) < EPS);
+  }
 });
 
 test('computeDraggedCents überquert die 12-Uhr-Naht nahtlos und klemmt an Oktavgrenzen', () => {
