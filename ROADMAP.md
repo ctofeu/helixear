@@ -21,7 +21,7 @@
   - Gleichzeitiges Multitouch via Pointer Events (parallele Stimmen/Akkorde), Maus, Trackpad & Tastatur
   - Winkel im Uhrzeigersinn = steigende Tonhöhe, radiale Achse = konfigurierbare Klangmodulation
   - Magnetischer Snap (ein/aus, Radius), Trail-/Offset-Anzeige
-- [ ] **Schritt 4 — Sound/DSP-Screen & Echtzeit-Tonkurve**
+- [x] **Schritt 4 — Sound/DSP-Screen & Echtzeit-Tonkurve**
   - Steuerelemente für alle V1-DSP-Parameter, Tuning-Referenz und Profilwahl
   - Live-Frequenzkurve (Real-Pitch inkl. Glide, Detune, Vibrato und Radial-Modulation)
   - Optionale Referenzlinie des Zielknotens und Anzeige der Cent-Abweichung

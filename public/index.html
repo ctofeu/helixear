@@ -89,69 +89,212 @@
       <section class="panel" id="dsp-screen" aria-labelledby="dsp-title">
         <header class="panel-header">
           <h2 id="dsp-title">Sound / DSP-Screen</h2>
-          <span class="panel-tag">Schritt 2 aktiv · UI-Ausbau in Schritt 4</span>
+          <span class="panel-tag">Schritt 4 aktiv · Echtzeit-Tonkurve</span>
         </header>
-        <div class="panel-body">
-          <div class="audio-test-panel" aria-label="Audio-Engine Test (Schritt 2)">
-            <h3>Audio-Engine Test (Schritt 2)</h3>
+        <div class="panel-body dsp-panel-body">
+          <div class="scope-card" aria-label="Echtzeit-Frequenzkurve">
+            <div class="scope-header">
+              <div class="scope-title-group">
+                <h3>Real-Pitch Kurve</h3>
+                <div class="scope-readout" id="scope-readout" aria-live="off">
+                  <span>Real: <strong>—</strong></span>
+                  <span>Ziel: <strong>—</strong></span>
+                  <span>Δ: <strong>—</strong></span>
+                </div>
+              </div>
+              <div class="scope-actions">
+                <label class="toggle">
+                  <input id="ctrl-scope-ref" type="checkbox" checked />
+                  <span>Referenzlinie</span>
+                </label>
+                <button type="button" class="btn btn-compact" id="btn-scope-clear">Leeren</button>
+              </div>
+            </div>
+            <div class="scope-stage">
+              <canvas id="pitch-scope-canvas" aria-label="Echtzeit-Frequenzkurve mit optionaler Ziel-Referenzlinie"></canvas>
+            </div>
+          </div>
+
+          <div class="audition-bar" aria-label="Audio-Test und Telemetrie">
             <div class="control-row">
-              <button type="button" class="btn btn-primary" id="btn-audio-enable">
+              <button type="button" class="btn btn-primary btn-compact" id="btn-audio-enable">
                 Audio aktivieren
               </button>
-              <button type="button" class="btn" id="btn-hold-a4">
+              <button type="button" class="btn btn-compact" id="btn-hold-a4">
                 A4 halten
               </button>
-              <button type="button" class="btn" id="btn-play-chord">
+              <button type="button" class="btn btn-compact" id="btn-play-chord">
                 C-Dur-Akkord
               </button>
-              <button type="button" class="btn" id="btn-glide-test">
+              <button type="button" class="btn btn-compact" id="btn-glide-test">
                 Glide C4 → G4
               </button>
-              <button type="button" class="btn btn-danger" id="btn-stop-all">
+              <button type="button" class="btn btn-compact" id="btn-prompt-test">
+                Vorgabe (A4)
+              </button>
+              <button type="button" class="btn btn-danger btn-compact" id="btn-stop-all">
                 Stop All
               </button>
             </div>
-
-            <div class="quick-controls">
-              <label class="field">
-                <span>Wellenform</span>
-                <select id="ctrl-waveform">
-                  <option value="sine">sine</option>
-                  <option value="triangle" selected>triangle</option>
-                  <option value="sawtooth">sawtooth</option>
-                  <option value="square">square</option>
-                </select>
-              </label>
-
-              <label class="field field-grow">
-                <span>Radial-Modulation: <strong id="radial-value">50 %</strong></span>
-                <input id="ctrl-radial" type="range" min="0" max="100" value="50" />
-              </label>
-            </div>
-
-            <div class="toggle-row">
-              <label class="toggle">
-                <input id="ctrl-autogain" type="checkbox" checked />
-                <span>Auto-Gain</span>
-              </label>
-              <label class="toggle">
-                <input id="ctrl-limiter" type="checkbox" checked />
-                <span>Limiter</span>
-              </label>
-              <label class="toggle">
-                <input id="ctrl-osc2" type="checkbox" />
-                <span>2. Oszillator</span>
-              </label>
-              <label class="toggle">
-                <input id="ctrl-separate-profiles" type="checkbox" />
-                <span>Getrenntes Vorgabe-Profil</span>
-              </label>
-            </div>
-
-            <dl class="summary-grid telemetry-grid" id="audio-telemetry" aria-live="off"></dl>
+            <div class="telemetry-pills" id="audio-telemetry" aria-live="off"></div>
           </div>
 
-          <dl class="summary-grid" id="state-summary"></dl>
+          <div class="dsp-profile-bar">
+            <div class="segmented" role="group" aria-label="Synth-Profil bearbeiten">
+              <button type="button" class="btn btn-compact is-active" data-profile-role="answer">Antwort-Profil</button>
+              <button type="button" class="btn btn-compact" data-profile-role="prompt" disabled>Vorgabe-Profil</button>
+            </div>
+            <label class="toggle">
+              <input id="ctrl-separate-profiles" type="checkbox" />
+              <span>Getrennte Trainings-Profile</span>
+            </label>
+          </div>
+
+          <div class="dsp-grid">
+            <fieldset class="dsp-group">
+              <legend>Quellen</legend>
+              <div class="param-row">
+                <label class="field">
+                  <span>Oszillator 1</span>
+                  <select id="ctrl-waveform">
+                    <option value="sine">sine</option>
+                    <option value="triangle" selected>triangle</option>
+                    <option value="sawtooth">sawtooth</option>
+                    <option value="square">square</option>
+                  </select>
+                </label>
+                <label class="field field-grow">
+                  <span>Sub-Level: <strong id="val-sub-level">20 %</strong></span>
+                  <input id="ctrl-sub-level" type="range" min="0" max="100" value="20" />
+                </label>
+              </div>
+              <div class="param-row">
+                <label class="toggle">
+                  <input id="ctrl-osc2" type="checkbox" />
+                  <span>Oszillator 2</span>
+                </label>
+                <label class="field">
+                  <span>Form</span>
+                  <select id="ctrl-osc2-waveform">
+                    <option value="sine" selected>sine</option>
+                    <option value="triangle">triangle</option>
+                    <option value="sawtooth">sawtooth</option>
+                    <option value="square">square</option>
+                  </select>
+                </label>
+              </div>
+              <div class="param-row">
+                <label class="field field-grow">
+                  <span>Detune: <strong id="val-osc2-detune">+7¢</strong></span>
+                  <input id="ctrl-osc2-detune" type="range" min="-100" max="100" value="7" />
+                </label>
+                <label class="field field-grow">
+                  <span>Mix: <strong id="val-osc2-level">35 %</strong></span>
+                  <input id="ctrl-osc2-level" type="range" min="0" max="100" value="35" />
+                </label>
+              </div>
+            </fieldset>
+
+            <fieldset class="dsp-group">
+              <legend>Hüllkurve (ADSR)</legend>
+              <div class="param-row">
+                <label class="field field-grow">
+                  <span>Attack: <strong id="val-attack">15 ms</strong></span>
+                  <input id="ctrl-attack" type="range" min="1" max="2000" value="15" />
+                </label>
+                <label class="field field-grow">
+                  <span>Decay: <strong id="val-decay">140 ms</strong></span>
+                  <input id="ctrl-decay" type="range" min="5" max="2000" value="140" />
+                </label>
+              </div>
+              <div class="param-row">
+                <label class="field field-grow">
+                  <span>Sustain: <strong id="val-sustain">72 %</strong></span>
+                  <input id="ctrl-sustain" type="range" min="0" max="100" value="72" />
+                </label>
+                <label class="field field-grow">
+                  <span>Release: <strong id="val-release">280 ms</strong></span>
+                  <input id="ctrl-release" type="range" min="10" max="3000" value="280" />
+                </label>
+              </div>
+            </fieldset>
+
+            <fieldset class="dsp-group">
+              <legend>Filter, Glide &amp; Vibrato</legend>
+              <div class="param-row">
+                <label class="field">
+                  <span>Filtertyp</span>
+                  <select id="ctrl-filter-type">
+                    <option value="lowpass" selected>lowpass</option>
+                    <option value="bandpass">bandpass</option>
+                    <option value="highpass">highpass</option>
+                  </select>
+                </label>
+                <label class="field field-grow">
+                  <span>Cutoff: <strong id="val-filter-cutoff">2.60 kHz</strong></span>
+                  <input id="ctrl-filter-cutoff" type="range" min="0" max="1000" value="672" />
+                </label>
+              </div>
+              <div class="param-row">
+                <label class="field field-grow">
+                  <span>Resonanz (Q): <strong id="val-filter-q">1.2</strong></span>
+                  <input id="ctrl-filter-q" type="range" min="0.1" max="20" step="0.1" value="1.2" />
+                </label>
+                <label class="field field-grow">
+                  <span>Glide: <strong id="val-glide">30 ms</strong></span>
+                  <input id="ctrl-glide" type="range" min="0" max="1000" value="30" />
+                </label>
+              </div>
+              <div class="param-row">
+                <label class="field field-grow">
+                  <span>Vibrato-Rate: <strong id="val-vibrato-rate">5.0 Hz</strong></span>
+                  <input id="ctrl-vibrato-rate" type="range" min="0.5" max="15" step="0.1" value="5" />
+                </label>
+                <label class="field field-grow">
+                  <span>Vibrato-Tiefe: <strong id="val-vibrato-depth">0¢</strong></span>
+                  <input id="ctrl-vibrato-depth" type="range" min="0" max="60" value="0" />
+                </label>
+              </div>
+            </fieldset>
+
+            <fieldset class="dsp-group">
+              <legend>Tuning &amp; Master-Audio</legend>
+              <div class="param-row">
+                <label class="field">
+                  <span>A4 (Hz)</span>
+                  <input id="ctrl-a4-hz" type="number" min="380" max="500" step="0.5" value="440" />
+                </label>
+                <label class="field field-grow">
+                  <span>Micro-Offset: <strong id="val-micro-offset">+0¢</strong></span>
+                  <input id="ctrl-micro-offset" type="range" min="-50" max="50" value="0" />
+                </label>
+              </div>
+              <div class="param-row">
+                <label class="field field-grow">
+                  <span>Master-Gain: <strong id="val-master-gain">75 %</strong></span>
+                  <input id="ctrl-master-gain" type="range" min="0" max="100" value="75" />
+                </label>
+                <label class="field">
+                  <span>Latenz</span>
+                  <select id="ctrl-latency-hint">
+                    <option value="interactive" selected>interactive</option>
+                    <option value="balanced">balanced</option>
+                    <option value="playback">playback</option>
+                  </select>
+                </label>
+              </div>
+              <div class="toggle-row">
+                <label class="toggle">
+                  <input id="ctrl-autogain" type="checkbox" checked />
+                  <span>Auto-Gain (1/√N)</span>
+                </label>
+                <label class="toggle">
+                  <input id="ctrl-limiter" type="checkbox" checked />
+                  <span>Limiter</span>
+                </label>
+              </div>
+            </fieldset>
+          </div>
         </div>
       </section>
     </main>
