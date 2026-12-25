@@ -51,10 +51,57 @@
     <main class="workspace" id="workspace" data-layout="split">
       <section class="panel" id="spiral-screen" aria-labelledby="spiral-title">
         <header class="panel-header">
-          <h2 id="spiral-title">Spiral-Screen — Free Play</h2>
-          <span class="panel-tag">Schritt 3 aktiv · Multitouch &amp; Tastatur</span>
+          <h2 id="spiral-title">Spiral-Screen</h2>
+          <label class="mode-selector">
+            <span>Modus</span>
+            <select id="ctrl-training-mode">
+              <option value="free" selected>Free Play</option>
+              <option value="absolute">Absolutes Gehör</option>
+              <option value="relative">Relatives Gehör</option>
+              <option value="sequence">Sequenzen</option>
+              <option value="interval">Intervalle (Relativ-Klick)</option>
+              <option value="chord">Akkorde (Relativ-Klick)</option>
+            </select>
+          </label>
         </header>
         <div class="panel-body spiral-panel-body">
+          <div class="training-bar" id="training-bar" hidden>
+            <div class="training-top-row">
+              <div class="control-row">
+                <button type="button" class="btn btn-primary btn-compact" id="btn-training-replay">Vorgabe abspielen</button>
+                <button type="button" class="btn btn-compact" id="btn-training-next">Nächste Aufgabe</button>
+                <button type="button" class="btn btn-compact" id="btn-training-anchor-reset" hidden>Anker löschen</button>
+                <button type="button" class="btn btn-compact" id="btn-training-stats-reset">Statistik reset</button>
+              </div>
+              <div class="training-stats" id="training-stats"></div>
+            </div>
+
+            <div class="training-config-row">
+              <label class="field field-compact">
+                <span>Neutralität: <strong id="val-neutrality-cents">100¢</strong></span>
+                <input id="ctrl-neutrality-cents" type="range" min="20" max="250" step="5" value="100" />
+              </label>
+              <label class="toggle">
+                <input id="ctrl-octave-equivalent" type="checkbox" />
+                <span>Oktaväquivalenz</span>
+              </label>
+              <label class="field">
+                <span>Retries</span>
+                <input id="ctrl-max-retries" type="number" min="0" max="5" step="1" value="1" />
+              </label>
+              <label class="field">
+                <span>Nach Retries</span>
+                <select id="ctrl-retry-behavior">
+                  <option value="reveal" selected>Lösung zeigen</option>
+                  <option value="repeat">Wiederholen</option>
+                  <option value="adaptive">Adaptiv</option>
+                </select>
+              </label>
+            </div>
+
+            <div class="training-feedback" id="training-feedback" data-tone="neutral" aria-live="polite"></div>
+          </div>
+
           <div class="spiral-toolbar" aria-label="Spiral-Steuerung">
             <label class="field">
               <span>Teilung</span>

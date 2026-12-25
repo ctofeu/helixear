@@ -28,7 +28,7 @@
 - [x] **Schritt 5 — Multi-Screen-Layout & Synchronisation**
   - Konfigurierbare Layout-Modi: Split-View, Tabs und Pop-out (zwei Fenster)
   - Zustandssynchronisation zwischen Fenstern via `BroadcastChannel` mit `localStorage`-Fallback
-- [ ] **Schritt 6 — Gehörtraining-Engine (alle 5 Modi)**
+- [x] **Schritt 6 — Gehörtraining-Engine (alle 5 Modi)**
   - Absolutes Gehör, Relatives Gehör, Sequenzen
   - Intervalle & Akkorde mit Relativ-Klick (Anker + Delta) und gleichzeitiger Multitouch-Eingabe
   - Bewertung gemäß `neutralityCents` (`0 → +1.0`, `neutralityCents → 0.0`, `≥ 2 × neutralityCents → -1.0`), Oktaväquivalenz und `maxRetriesPerStep`

@@ -28,6 +28,8 @@ export class SpiralCanvas {
 
     this.activeVoices = new Map();
     this.targetCentsList = [];
+    this.revealedCentsList = [];
+    this.anchorCents = null;
     this.trailPoints = [];
     this._rafId = null;
     this._resizeObserver = null;
@@ -97,6 +99,16 @@ export class SpiralCanvas {
 
   setTargetNodes(centsList) {
     this.targetCentsList = Array.isArray(centsList) ? centsList.slice() : [];
+    this.render();
+  }
+
+  setRevealedNodes(centsList) {
+    this.revealedCentsList = Array.isArray(centsList) ? centsList.slice() : [];
+    this.render();
+  }
+
+  setAnchorNode(absCents) {
+    this.anchorCents = Number.isFinite(absCents) ? absCents : null;
     this.render();
   }
 
@@ -235,15 +247,39 @@ export class SpiralCanvas {
       }
     }
 
-    // 3b. Optionale Ziel-/Vorgabe-Knoten (vorbereitet für Gehörtraining in Schritt 6)
+    // 3b. Optionale Ziel-/Vorgabe-Knoten (Gehörtraining)
     for (const targetCents of this.targetCentsList) {
       const pt = centsToSpiralPoint(targetCents, this.layout);
       ctx.beginPath();
-      ctx.arc(pt.x, pt.y, 11, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(251, 191, 36, 0.2)';
+      ctx.arc(pt.x, pt.y, 12, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(251, 191, 36, 0.22)';
       ctx.fill();
       ctx.strokeStyle = '#fbbf24';
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+    }
+
+    // 3c. Gesetzter Anker für Relativ-Klick (Intervalle / Akkorde)
+    if (Number.isFinite(this.anchorCents)) {
+      const pt = centsToSpiralPoint(this.anchorCents, this.layout);
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, 14, 0, Math.PI * 2);
+      ctx.setLineDash([4, 3]);
+      ctx.strokeStyle = '#38bdf8';
       ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    // 3d. Aufgelöste Lösungs-Knoten (reveal / Treffer)
+    for (const revealedCents of this.revealedCentsList) {
+      const pt = centsToSpiralPoint(revealedCents, this.layout);
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, 13, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(52, 211, 153, 0.22)';
+      ctx.fill();
+      ctx.strokeStyle = '#34d399';
+      ctx.lineWidth = 2.2;
       ctx.stroke();
     }
 

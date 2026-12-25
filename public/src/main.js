@@ -5,12 +5,15 @@ import { SpiralCanvas } from './ui/spiral-canvas.js';
 import { PitchScope } from './ui/pitch-scope.js';
 import { DspPanel } from './ui/dsp-panel.js';
 import { LayoutManager } from './ui/layout-manager.js';
+import { TrainingPanel } from './ui/training-panel.js';
+import { TrainingSession } from './training/session.js';
 import { SyncChannel } from './sync/channel.js';
 import { parseWindowRole } from './sync/layout-mode.js';
 import { PointerController } from './input/pointer-controller.js';
 import { KeyboardController } from './input/keyboard-controller.js';
 
 const TELEMETRY_SYNC_INTERVAL_MS = 33; // ~30 Hz
+const CHORD_SETTLE_MS = 160;
 
 function createPill(text, accent = false) {
   const pill = document.createElement('span');
@@ -51,6 +54,7 @@ function initApp() {
   const windowRole = parseWindowRole(window.location.search);
   const syncChannel = new SyncChannel();
   const engine = new SynthEngine(state);
+  const session = new TrainingSession(state.training);
 
   const workspaceEl = document.getElementById('workspace');
   const spiralScreenEl = document.getElementById('spiral-screen');
@@ -98,19 +102,164 @@ function initApp() {
   let lastTelemetrySyncMs = 0;
   let isApplyingRemoteState = false;
   let glideTimer = null;
+  let chordCommitTimer = null;
+  let lastFeedback = { text: '', tone: 'neutral' };
   const heldPointers = new Set();
+  const heldTrainingVoices = new Map();
 
   const spiral = spiralCanvasEl ? new SpiralCanvas(spiralCanvasEl, { minOctave: 2, maxOctave: 6 }) : null;
   const scope = scopeCanvasEl ? new PitchScope(scopeCanvasEl, { windowMs: 4000 }) : null;
   let dspPanel = null;
+  let trainingPanel = null;
+
+  function clearChordCommitTimer() {
+    if (chordCommitTimer !== null) {
+      clearTimeout(chordCommitTimer);
+      chordCommitTimer = null;
+    }
+  }
 
   function syncScopeOptions() {
+    const prompt = session.getCurrentPrompt();
+    const showSolvedTarget = prompt.active && (prompt.status === 'solved' || prompt.status === 'revealed') && prompt.revealedNodes.length > 0;
+    const explicitReferenceCents = showSolvedTarget
+      ? prompt.revealedNodes[prompt.revealedNodes.length - 1]
+      : (prompt.active && prompt.mode === 'relative' ? prompt.highlightedNodes[0] ?? null : null);
+
     scope?.setOptions({
       showReferenceLine: ctrlScopeRef ? ctrlScopeRef.checked : true,
+      explicitReferenceCents,
       division: getActiveDivision(state),
       tuning: state.tuning,
-      neutralityCents: state.training.neutralityCents,
+      neutralityCents: prompt.active ? prompt.effectiveNeutralityCents : state.training.neutralityCents,
     });
+  }
+
+  function applyTrainingVisuals() {
+    const prompt = session.getCurrentPrompt();
+    if (!prompt.active) {
+      spiral?.setTargetNodes([]);
+      spiral?.setRevealedNodes([]);
+      spiral?.setAnchorNode(null);
+      syncScopeOptions();
+      return;
+    }
+
+    spiral?.setTargetNodes(prompt.highlightedNodes);
+    spiral?.setRevealedNodes(prompt.revealedNodes);
+    spiral?.setAnchorNode(prompt.anchorCents);
+    trainingPanel?.renderFeedback({
+      prompt,
+      feedbackText: lastFeedback.text,
+      tone: lastFeedback.tone,
+      stats: session.getStats(),
+    });
+    syncScopeOptions();
+  }
+
+  function playCurrentPrompt() {
+    const prompt = session.getCurrentPrompt();
+    if (!prompt.active || prompt.promptNotes.length === 0) {
+      return;
+    }
+
+    void engine.ensureReady().then(() => {
+      markAudioActiveButton();
+      if (prompt.mode === 'chord') {
+        engine.playTimedChord(prompt.promptNotes, {
+          durationSec: 0.95,
+          role: 'prompt',
+          radialNorm: 0.5,
+        });
+      } else {
+        prompt.promptNotes.forEach((cents, idx) => {
+          engine.playTimedNote(cents, {
+            durationSec: 0.5,
+            delaySec: idx * 0.45,
+            role: 'prompt',
+            radialNorm: 0.5,
+          });
+        });
+      }
+      scheduleTelemetryLoop();
+    }).catch((err) => {
+      console.error('Vorgabe konnte nicht abgespielt werden:', err);
+    });
+  }
+
+  function formatTrainingOutcome(result) {
+    const scoreStr = Number.isFinite(result.score) ? `${result.score >= 0 ? '+' : ''}${result.score.toFixed(2)}` : '';
+    const errStr = Number.isFinite(result.absErrorCents) ? ` (Δ ${result.absErrorCents.toFixed(1)}¢)` : '';
+    const detail = result.prompt?.detail ? ` — ${result.prompt.detail}` : '';
+
+    switch (result.outcome) {
+      case 'anchor':
+        return { text: 'Anker gesetzt — jetzt Zielton (Delta) spielen.', tone: 'info' };
+      case 'collecting':
+        return {
+          text: `Akkord-Töne: ${result.collectedCount}/${result.expectedVoiceCount} gesetzt`,
+          tone: 'info',
+        };
+      case 'sequence_step':
+        return {
+          text: `Treffer! Score ${scoreStr}${errStr} — weiter mit dem nächsten Ton.`,
+          tone: 'hit',
+        };
+      case 'hit':
+        return {
+          text: `Gelöst! Score ${scoreStr}${errStr}${detail}`,
+          tone: 'hit',
+        };
+      case 'retry':
+        return {
+          text: `Knapp daneben (${scoreStr}${errStr}) — noch ${result.retriesLeft + 1} Versuch(e).`,
+          tone: 'retry',
+        };
+      case 'revealed':
+        return {
+          text: `Lösung angezeigt (grüne Ringe). Score ${scoreStr}${errStr}${detail}`,
+          tone: 'miss',
+        };
+      case 'repeat':
+        return {
+          text: `Wiederholung (${scoreStr}${errStr}) — versuche es noch einmal.`,
+          tone: 'retry',
+        };
+      case 'adaptive':
+        return {
+          text: `Adaptiv (${scoreStr}${errStr}) — Toleranz erhöht auf ${result.newNeutralityCents}¢.`,
+          tone: 'retry',
+        };
+      default:
+        return { text: '', tone: 'neutral' };
+    }
+  }
+
+  function handleTrainingResult(result) {
+    if (!result || result.outcome === 'ignored') {
+      return;
+    }
+
+    lastFeedback = formatTrainingOutcome(result);
+    state.results = session.getStats().history;
+    applyTrainingVisuals();
+
+    if (result.outcome === 'hit' || result.outcome === 'revealed' || result.outcome === 'repeat' || result.outcome === 'adaptive') {
+      syncAll({ broadcast: true });
+    }
+  }
+
+  function startTrainingMode(mode, { playPrompt = true } = {}) {
+    clearChordCommitTimer();
+    heldTrainingVoices.clear();
+    lastFeedback = { text: '', tone: 'neutral' };
+    session.updateConfig(state.training);
+    session.start(mode, getActiveDivision(state));
+    applyTrainingVisuals();
+    syncAll({ broadcast: true });
+    if (playPrompt && mode !== 'free') {
+      playCurrentPrompt();
+    }
   }
 
   function syncSpiralControlsFromState() {
@@ -280,6 +429,40 @@ function initApp() {
     });
   }
 
+  if (spiralScreenEl) {
+    trainingPanel = new TrainingPanel(spiralScreenEl, state, {
+      onModeChange: (mode) => startTrainingMode(mode, { playPrompt: true }),
+      onConfigChange: () => {
+        session.updateConfig(state.training);
+        applyTrainingVisuals();
+        syncAll({ broadcast: true });
+      },
+      onReplay: () => playCurrentPrompt(),
+      onNext: () => {
+        clearChordCommitTimer();
+        heldTrainingVoices.clear();
+        lastFeedback = { text: '', tone: 'neutral' };
+        session.nextTask(getActiveDivision(state));
+        applyTrainingVisuals();
+        playCurrentPrompt();
+      },
+      onResetAnchor: () => {
+        clearChordCommitTimer();
+        heldTrainingVoices.clear();
+        session.resetAnchor();
+        lastFeedback = { text: 'Anker zurückgesetzt.', tone: 'info' };
+        applyTrainingVisuals();
+      },
+      onResetStats: () => {
+        session.resetStats();
+        state.results = [];
+        lastFeedback = { text: 'Statistik zurückgesetzt.', tone: 'info' };
+        applyTrainingVisuals();
+        syncAll({ broadcast: true });
+      },
+    });
+  }
+
   spiral?.setState(state, getActiveDivision(state));
   syncSpiralControlsFromState();
   syncScopeOptions();
@@ -303,9 +486,10 @@ function initApp() {
       isApplyingRemoteState = true;
       try {
         const next = migrateState(msg.payload);
-        // Layout-Modus des lokalen Fensters bei Pop-out-Kindfenster unangetastet lassen
         state = windowRole.isPopout ? { ...next, layout: state.layout } : next;
         dspPanel?.syncFromState(state);
+        trainingPanel?.syncFromState(state);
+        session.updateConfig(state.training);
         if (!windowRole.isPopout) {
           layoutManager.syncFromState(state);
         }
@@ -317,7 +501,6 @@ function initApp() {
     }
 
     if (msg.type === 'TELEMETRY' && msg.payload?.telemetry) {
-      // Immer lokale Zeitbasis verwenden, da performance.now() pro Fenster bei 0 startet
       const localNowMs = performance.now();
       scope?.pushTelemetry(msg.payload.telemetry, localNowMs);
       renderTelemetry(msg.payload.telemetry);
@@ -337,6 +520,62 @@ function initApp() {
     });
   }
 
+  function evaluateTrainingOnVoiceStart(ev) {
+    const prompt = session.getCurrentPrompt();
+    if (!prompt.active || prompt.status !== 'active') {
+      return;
+    }
+
+    if (prompt.mode === 'absolute' || prompt.mode === 'relative' || prompt.mode === 'sequence') {
+      handleTrainingResult(session.submitNote(ev.outputCents));
+      return;
+    }
+
+    heldTrainingVoices.set(ev.voiceId, ev.outputCents);
+
+    if (prompt.mode === 'interval') {
+      if (heldTrainingVoices.size >= 2) {
+        clearChordCommitTimer();
+        const notes = [...heldTrainingVoices.values()].slice(0, 2);
+        heldTrainingVoices.clear();
+        handleTrainingResult(session.submitChord(notes));
+      } else {
+        clearChordCommitTimer();
+        const singleNote = ev.outputCents;
+        chordCommitTimer = setTimeout(() => {
+          chordCommitTimer = null;
+          if (heldTrainingVoices.size === 1) {
+            heldTrainingVoices.clear();
+            handleTrainingResult(session.submitNote(singleNote));
+          }
+        }, CHORD_SETTLE_MS);
+      }
+      return;
+    }
+
+    if (prompt.mode === 'chord') {
+      clearChordCommitTimer();
+      if (heldTrainingVoices.size >= prompt.expectedVoiceCount) {
+        const notes = [...heldTrainingVoices.values()];
+        heldTrainingVoices.clear();
+        handleTrainingResult(session.submitChord(notes));
+      } else {
+        chordCommitTimer = setTimeout(() => {
+          chordCommitTimer = null;
+          if (heldTrainingVoices.size >= 2) {
+            const notes = [...heldTrainingVoices.values()];
+            heldTrainingVoices.clear();
+            handleTrainingResult(session.submitChord(notes));
+          } else if (heldTrainingVoices.size === 1) {
+            const onlyNote = [...heldTrainingVoices.values()][0];
+            heldTrainingVoices.clear();
+            handleTrainingResult(session.submitNote(onlyNote));
+          }
+        }, CHORD_SETTLE_MS + 80);
+      }
+    }
+  }
+
   function handleVoiceStart(ev) {
     const label = ev.nearest ? `${ev.nearest.label}${ev.nearest.octave}` : '';
     spiral?.setActiveVoice(ev.voiceId, { ...ev, label });
@@ -353,12 +592,19 @@ function initApp() {
     }).catch((err) => {
       console.error('AudioContext konnte nicht aktiviert werden:', err);
     });
+
+    if (state.training.mode !== 'free') {
+      evaluateTrainingOnVoiceStart(ev);
+    }
   }
 
   function handleVoiceMove(ev) {
     const label = ev.nearest ? `${ev.nearest.label}${ev.nearest.octave}` : '';
     spiral?.setActiveVoice(ev.voiceId, { ...ev, label });
     engine.noteMove(ev.voiceId, ev.outputCents, { radialNorm: ev.radialNorm });
+    if (heldTrainingVoices.has(ev.voiceId)) {
+      heldTrainingVoices.set(ev.voiceId, ev.outputCents);
+    }
     updateSpiralHud(ev);
     scheduleTelemetryLoop();
   }
@@ -373,6 +619,8 @@ function initApp() {
   }
 
   function stopEverything({ broadcast = true } = {}) {
+    clearChordCommitTimer();
+    heldTrainingVoices.clear();
     if (glideTimer !== null) {
       clearTimeout(glideTimer);
       glideTimer = null;
@@ -435,6 +683,11 @@ function initApp() {
   // Spiral-Steuerleiste
   ctrlDivision?.addEventListener('change', () => {
     state.tuning.divisionId = ctrlDivision.value;
+    if (state.training.mode !== 'free') {
+      session.nextTask(getActiveDivision(state));
+      lastFeedback = { text: '', tone: 'neutral' };
+      applyTrainingVisuals();
+    }
     syncAll({ broadcast: true });
   });
   ctrlRadialTarget?.addEventListener('change', () => {
