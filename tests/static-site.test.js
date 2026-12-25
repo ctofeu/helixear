@@ -86,32 +86,28 @@ test('package.json enthält bewusst kein build-Skript (direkter public/-Deploy a
   assert.equal(pkg.scripts?.build, undefined);
 });
 
-test('Rechtliches-Seiten und persönliche Angaben sind gegen Webcrawler-Indexierung geschützt', async () => {
-  const robotsTxt = await readFile(path.join(publicDir, 'robots.txt'), 'utf8');
-  assert.match(robotsTxt, /Disallow:\s*\/legal\//);
-  assert.match(robotsTxt, /Disallow:\s*\/helixear\/legal\//);
+test('Impressum ist gezielt per noindex/data-nosnippet geschützt (ohne robots.txt)', async () => {
+  await assert.rejects(() => access(path.join(publicDir, 'robots.txt')));
 
   const expectedMeta = 'noindex, nofollow, noarchive, nosnippet, noimageindex';
-  const legalFiles = await collectFiles(path.join(publicDir, 'legal'), ['.html']);
-  assert.ok(legalFiles.length >= 2);
-
-  for (const file of legalFiles) {
-    const html = await readFile(file, 'utf8');
-    assert.ok(
-      html.includes(`<meta name="robots" content="${expectedMeta}" />`),
-      `${path.basename(file)}: robots noindex-Meta fehlt`,
-    );
-    assert.ok(
-      html.includes(`<meta name="googlebot" content="${expectedMeta}" />`),
-      `${path.basename(file)}: googlebot noindex-Meta fehlt`,
-    );
-  }
-
   const impressumHtml = await readFile(path.join(publicDir, 'legal', 'impressum.html'), 'utf8');
+  assert.ok(
+    impressumHtml.includes(`<meta name="robots" content="${expectedMeta}" />`),
+    'impressum.html: robots noindex-Meta fehlt',
+  );
+  assert.ok(
+    impressumHtml.includes(`<meta name="googlebot" content="${expectedMeta}" />`),
+    'impressum.html: googlebot noindex-Meta fehlt',
+  );
   assert.ok((impressumHtml.match(/<section\s+data-nosnippet>/g) ?? []).length >= 3);
 
+  const datenschutzHtml = await readFile(path.join(publicDir, 'legal', 'datenschutz.html'), 'utf8');
+  assert.doesNotMatch(datenschutzHtml, /name="robots"/i);
+  assert.doesNotMatch(datenschutzHtml, /name="googlebot"/i);
+  assert.match(datenschutzHtml, /href="\.\/impressum\.html"\s+rel="nofollow"/);
+
   const indexHtml = await readFile(path.join(publicDir, 'index.html'), 'utf8');
-  assert.match(indexHtml, /href="\.\/legal\/datenschutz\.html"\s+rel="nofollow"/);
+  assert.match(indexHtml, /href="\.\/legal\/datenschutz\.html">/);
   assert.match(indexHtml, /href="\.\/legal\/impressum\.html"\s+rel="nofollow"/);
 
   // Keine echten/ungeplanten E-Mail-Adressen unter public/ (außer explizitem Platzhalter)
