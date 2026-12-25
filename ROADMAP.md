@@ -32,7 +32,7 @@
   - Absolutes Gehör, Relatives Gehör, Sequenzen
   - Intervalle & Akkorde mit Relativ-Klick (Anker + Delta) und gleichzeitiger Multitouch-Eingabe
   - Bewertung gemäß `neutralityCents` (`0 → +1.0`, `neutralityCents → 0.0`, `≥ 2 × neutralityCents → -1.0`), Oktaväquivalenz und `maxRetriesPerStep`
-- [ ] **Schritt 7 — Persistenz, JSON-Export/Import & Teilungs-Editor**
+- [x] **Schritt 7 — Persistenz, JSON-Export/Import & Teilungs-Editor**
   - Automatisches Speichern/Laden über `localStorage`
   - JSON-Export & -Import inkl. Schema-Validierung/Migration für Konfigurationen, eigene Teilungen und Ergebnisse
   - Editor für eigene Oktavteilungen und Ergebnis-Übersicht

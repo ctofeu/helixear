@@ -1,11 +1,18 @@
 import { A4_ABS_CENTS, PRESET_DIVISIONS, centsToFrequency, findNearestNode } from './core/tuning.js';
-import { SCHEMA_VERSION, createDefaultState, migrateState } from './core/state.js';
+import { SCHEMA_VERSION, migrateState } from './core/state.js';
+import {
+  clearPersistedState,
+  loadPersistedState,
+  resolveDivisionById,
+  savePersistedState,
+} from './storage/persistence.js';
 import { SynthEngine } from './audio/engine.js';
 import { SpiralCanvas } from './ui/spiral-canvas.js';
 import { PitchScope } from './ui/pitch-scope.js';
 import { DspPanel } from './ui/dsp-panel.js';
 import { LayoutManager } from './ui/layout-manager.js';
 import { TrainingPanel } from './ui/training-panel.js';
+import { DataModal } from './ui/data-modal.js';
 import { TrainingSession } from './training/session.js';
 import { SyncChannel } from './sync/channel.js';
 import { parseWindowRole } from './sync/layout-mode.js';
@@ -14,6 +21,7 @@ import { KeyboardController } from './input/keyboard-controller.js';
 
 const TELEMETRY_SYNC_INTERVAL_MS = 33; // ~30 Hz
 const CHORD_SETTLE_MS = 160;
+const AUTOSAVE_DEBOUNCE_MS = 180;
 
 function createPill(text, accent = false) {
   const pill = document.createElement('span');
@@ -23,7 +31,7 @@ function createPill(text, accent = false) {
 }
 
 function getActiveDivision(state) {
-  return PRESET_DIVISIONS[state.tuning.divisionId] ?? PRESET_DIVISIONS['12-tet'];
+  return resolveDivisionById(state.tuning.divisionId, state.tuning.customDivisions);
 }
 
 function getRefFreq(state) {
@@ -50,11 +58,13 @@ function renderHeaderPills(state, syncTransport, windowRole) {
 }
 
 function initApp() {
-  let state = createDefaultState();
+  const loaded = loadPersistedState();
+  let state = loaded.state;
   const windowRole = parseWindowRole(window.location.search);
   const syncChannel = new SyncChannel();
   const engine = new SynthEngine(state);
   const session = new TrainingSession(state.training);
+  session.hydrateHistory(state.results);
 
   const workspaceEl = document.getElementById('workspace');
   const spiralScreenEl = document.getElementById('spiral-screen');
@@ -66,6 +76,8 @@ function initApp() {
   const btnOpenPopout = document.getElementById('btn-open-popout');
   const popoutHintEl = document.getElementById('popout-hint');
   const btnClosePopout = document.getElementById('btn-close-popout');
+  const btnOpenDataModal = document.getElementById('btn-open-data-modal');
+  const dataModalEl = document.getElementById('data-modal');
 
   const scopeCanvasEl = document.getElementById('pitch-scope-canvas');
   const scopeReadout = document.getElementById('scope-readout');
@@ -103,6 +115,7 @@ function initApp() {
   let isApplyingRemoteState = false;
   let glideTimer = null;
   let chordCommitTimer = null;
+  let saveTimer = null;
   let lastFeedback = { text: '', tone: 'neutral' };
   const heldPointers = new Set();
   const heldTrainingVoices = new Map();
@@ -111,6 +124,55 @@ function initApp() {
   const scope = scopeCanvasEl ? new PitchScope(scopeCanvasEl, { windowMs: 4000 }) : null;
   let dspPanel = null;
   let trainingPanel = null;
+  let dataModal = null;
+
+  function schedulePersist(immediate = false) {
+    if (windowRole.isPopout) {
+      return;
+    }
+    if (saveTimer !== null) {
+      clearTimeout(saveTimer);
+      saveTimer = null;
+    }
+    if (immediate) {
+      savePersistedState(state);
+      return;
+    }
+    saveTimer = setTimeout(() => {
+      saveTimer = null;
+      savePersistedState(state);
+    }, AUTOSAVE_DEBOUNCE_MS);
+  }
+
+  function populateDivisionSelect() {
+    if (!ctrlDivision) {
+      return;
+    }
+    ctrlDivision.replaceChildren();
+    for (const preset of Object.values(PRESET_DIVISIONS)) {
+      const opt = document.createElement('option');
+      opt.value = preset.id;
+      opt.textContent = preset.name;
+      ctrlDivision.appendChild(opt);
+    }
+
+    const custom = Array.isArray(state.tuning.customDivisions) ? state.tuning.customDivisions : [];
+    if (custom.length > 0) {
+      const group = document.createElement('optgroup');
+      group.label = 'Eigene Teilungen';
+      for (const div of custom) {
+        const opt = document.createElement('option');
+        opt.value = div.id;
+        opt.textContent = div.name;
+        group.appendChild(opt);
+      }
+      ctrlDivision.appendChild(group);
+    }
+
+    const activeDiv = getActiveDivision(state);
+    state.tuning.divisionId = activeDiv.id;
+    ctrlDivision.value = activeDiv.id;
+  }
 
   function clearChordCommitTimer() {
     if (chordCommitTimer !== null) {
@@ -243,9 +305,10 @@ function initApp() {
     lastFeedback = formatTrainingOutcome(result);
     state.results = session.getStats().history;
     applyTrainingVisuals();
+    dataModal?.syncFromState(state);
 
     if (result.outcome === 'hit' || result.outcome === 'revealed' || result.outcome === 'repeat' || result.outcome === 'adaptive') {
-      syncAll({ broadcast: true });
+      syncAll({ broadcast: true, persist: true });
     }
   }
 
@@ -256,16 +319,14 @@ function initApp() {
     session.updateConfig(state.training);
     session.start(mode, getActiveDivision(state));
     applyTrainingVisuals();
-    syncAll({ broadcast: true });
+    syncAll({ broadcast: true, persist: true });
     if (playPrompt && mode !== 'free') {
       playCurrentPrompt();
     }
   }
 
   function syncSpiralControlsFromState() {
-    if (ctrlDivision) {
-      ctrlDivision.value = state.tuning.divisionId;
-    }
+    populateDivisionSelect();
     if (ctrlRadialTarget) {
       ctrlRadialTarget.value = state.input.radialTarget;
     }
@@ -406,26 +467,49 @@ function initApp() {
     btnClosePopout,
     windowRole,
     state,
-    onLayoutChange: () => syncAll({ broadcast: true }),
+    onLayoutChange: () => syncAll({ broadcast: true, persist: true }),
     onVisibilityChange: () => resizeVisibleCanvases(),
   });
 
-  function syncAll({ broadcast = true } = {}) {
+  function syncAll({ broadcast = true, persist = true, immediatePersist = false } = {}) {
     engine.syncState(state);
     spiral?.setState(state, getActiveDivision(state));
     syncSpiralControlsFromState();
     syncScopeOptions();
     renderHeaderPills(state, syncChannel.transport, windowRole);
     renderTelemetry();
+    dataModal?.syncFromState(state);
 
+    if (persist && !isApplyingRemoteState) {
+      schedulePersist(immediatePersist);
+    }
     if (broadcast && !isApplyingRemoteState) {
       syncChannel.send('STATE_SYNC', state);
     }
   }
 
+  function applyFullState(nextState, { broadcast = true, immediatePersist = true } = {}) {
+    state = migrateState(nextState);
+    dspPanel?.syncFromState(state);
+    trainingPanel?.syncFromState(state);
+    session.updateConfig(state.training);
+    session.hydrateHistory(state.results);
+    if (!windowRole.isPopout) {
+      layoutManager.syncFromState(state);
+    }
+    if (state.training.mode !== 'free') {
+      session.start(state.training.mode, getActiveDivision(state));
+    } else {
+      session.stop();
+    }
+    lastFeedback = { text: '', tone: 'neutral' };
+    applyTrainingVisuals();
+    syncAll({ broadcast, persist: true, immediatePersist });
+  }
+
   if (dspScreenEl) {
     dspPanel = new DspPanel(dspScreenEl, state, {
-      onChange: () => syncAll({ broadcast: true }),
+      onChange: () => syncAll({ broadcast: true, persist: true }),
     });
   }
 
@@ -435,7 +519,7 @@ function initApp() {
       onConfigChange: () => {
         session.updateConfig(state.training);
         applyTrainingVisuals();
-        syncAll({ broadcast: true });
+        syncAll({ broadcast: true, persist: true });
       },
       onReplay: () => playCurrentPrompt(),
       onNext: () => {
@@ -458,13 +542,75 @@ function initApp() {
         state.results = [];
         lastFeedback = { text: 'Statistik zurückgesetzt.', tone: 'info' };
         applyTrainingVisuals();
-        syncAll({ broadcast: true });
+        syncAll({ broadcast: true, persist: true, immediatePersist: true });
       },
     });
   }
 
+  if (dataModalEl) {
+    dataModal = new DataModal(dataModalEl, state, {
+      onSaveCustomDivision: (division) => {
+        const list = Array.isArray(state.tuning.customDivisions) ? state.tuning.customDivisions : [];
+        const existingIdx = list.findIndex((item) => item.id === division.id);
+        if (existingIdx >= 0) {
+          list[existingIdx] = division;
+        } else {
+          list.push(division);
+        }
+        state.tuning.customDivisions = list;
+        state.tuning.divisionId = division.id;
+        if (state.training.mode !== 'free') {
+          session.nextTask(getActiveDivision(state));
+          applyTrainingVisuals();
+        }
+        syncAll({ broadcast: true, persist: true, immediatePersist: true });
+      },
+      onActivateDivision: (divisionId) => {
+        state.tuning.divisionId = divisionId;
+        if (state.training.mode !== 'free') {
+          session.nextTask(getActiveDivision(state));
+          applyTrainingVisuals();
+        }
+        syncAll({ broadcast: true, persist: true, immediatePersist: true });
+      },
+      onDeleteCustomDivision: (divisionId) => {
+        state.tuning.customDivisions = (state.tuning.customDivisions ?? []).filter((d) => d.id !== divisionId);
+        if (state.tuning.divisionId === divisionId) {
+          state.tuning.divisionId = '12-tet';
+          if (state.training.mode !== 'free') {
+            session.nextTask(getActiveDivision(state));
+            applyTrainingVisuals();
+          }
+        }
+        syncAll({ broadcast: true, persist: true, immediatePersist: true });
+      },
+      onImportState: (importedState) => {
+        applyFullState(importedState, { broadcast: true, immediatePersist: true });
+      },
+      onClearHistory: () => {
+        session.resetStats();
+        state.results = [];
+        applyTrainingVisuals();
+        syncAll({ broadcast: true, persist: true, immediatePersist: true });
+      },
+      onResetAll: () => {
+        const fresh = clearPersistedState();
+        applyFullState(fresh, { broadcast: true, immediatePersist: true });
+      },
+    });
+  }
+
+  btnOpenDataModal?.addEventListener('click', () => {
+    dataModal?.open();
+  });
+
+  if (state.training.mode !== 'free') {
+    session.start(state.training.mode, getActiveDivision(state));
+  }
+
   spiral?.setState(state, getActiveDivision(state));
   syncSpiralControlsFromState();
+  applyTrainingVisuals();
   syncScopeOptions();
 
   // Eingehende Synchronisations-Nachrichten verarbeiten
@@ -490,10 +636,11 @@ function initApp() {
         dspPanel?.syncFromState(state);
         trainingPanel?.syncFromState(state);
         session.updateConfig(state.training);
+        session.hydrateHistory(state.results);
         if (!windowRole.isPopout) {
           layoutManager.syncFromState(state);
         }
-        syncAll({ broadcast: false });
+        syncAll({ broadcast: false, persist: false });
       } finally {
         isApplyingRemoteState = false;
       }
@@ -688,15 +835,15 @@ function initApp() {
       lastFeedback = { text: '', tone: 'neutral' };
       applyTrainingVisuals();
     }
-    syncAll({ broadcast: true });
+    syncAll({ broadcast: true, persist: true, immediatePersist: true });
   });
   ctrlRadialTarget?.addEventListener('change', () => {
     state.input.radialTarget = ctrlRadialTarget.value;
-    syncAll({ broadcast: true });
+    syncAll({ broadcast: true, persist: true });
   });
   ctrlSnapEnabled?.addEventListener('change', () => {
     state.input.snapEnabled = ctrlSnapEnabled.checked;
-    syncAll({ broadcast: true });
+    syncAll({ broadcast: true, persist: true });
   });
   ctrlSnapRadius?.addEventListener('input', () => {
     const val = Number(ctrlSnapRadius.value);
@@ -704,11 +851,11 @@ function initApp() {
     if (snapRadiusValue) {
       snapRadiusValue.textContent = `${val}¢`;
     }
-    syncAll({ broadcast: true });
+    syncAll({ broadcast: true, persist: true });
   });
   ctrlTrailEnabled?.addEventListener('change', () => {
     state.input.showSpiralTrail = ctrlTrailEnabled.checked;
-    syncAll({ broadcast: true });
+    syncAll({ broadcast: true, persist: true });
   });
   btnOctaveDown?.addEventListener('click', () => {
     keyboardCtrl.setOctave(keyboardCtrl.baseOctave - 1);

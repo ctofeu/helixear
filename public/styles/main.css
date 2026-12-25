@@ -690,3 +690,135 @@ body {
   border-color: rgba(56, 189, 248, 0.65);
   color: #7dd3fc;
 }
+
+.data-modal {
+  width: min(760px, calc(100vw - 2rem));
+  max-height: calc(100vh - 2.5rem);
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-panel);
+  color: var(--text);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+}
+
+.data-modal::backdrop {
+  background: rgba(5, 8, 13, 0.72);
+  backdrop-filter: blur(2px);
+}
+
+.modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.9rem 1.15rem;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-elevated);
+}
+
+.modal-header h2 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.95rem;
+  padding: 1rem 1.15rem 1.2rem;
+  overflow-y: auto;
+  max-height: calc(100vh - 7rem);
+}
+
+.modal-hint {
+  margin: 0;
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+.modal-hint code {
+  padding: 0.08rem 0.3rem;
+  border-radius: 4px;
+  background: var(--bg-elevated);
+  color: var(--text);
+}
+
+.field input[type="text"],
+.field textarea {
+  width: 100%;
+  padding: 0.42rem 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-panel);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  resize: vertical;
+}
+
+.item-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.list-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 0.85rem;
+  padding: 0.45rem 0.7rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: rgba(12, 16, 23, 0.72);
+  font-size: 0.78rem;
+}
+
+.list-info {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+}
+
+.list-info span {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+
+.history-top-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.history-list {
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.history-row {
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+}
+
+.tone-hit {
+  color: #6ee7b7;
+}
+
+.tone-miss {
+  color: #fca5a5;
+}
+
+.empty-note {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  font-style: italic;
+}

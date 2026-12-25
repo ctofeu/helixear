@@ -117,6 +117,38 @@ export class TrainingSession {
     this.history = [];
   }
 
+  hydrateHistory(resultsArray = []) {
+    const valid = Array.isArray(resultsArray)
+      ? resultsArray.filter((item) => item && typeof item === 'object' && Number.isFinite(Number(item.score)))
+      : [];
+
+    this.history = valid.slice(-1000).map((item) => ({
+      ...item,
+      score: Number(item.score),
+      isHit: Boolean(item.isHit),
+    }));
+    this.totalSteps = this.history.length;
+    this.hits = 0;
+    this.totalScore = 0;
+
+    for (const entry of this.history) {
+      this.totalScore += entry.score;
+      if (entry.isHit) {
+        this.hits += 1;
+      }
+    }
+
+    let streak = 0;
+    for (let i = this.history.length - 1; i >= 0; i -= 1) {
+      if (this.history[i].isHit) {
+        streak += 1;
+      } else {
+        break;
+      }
+    }
+    this.streak = streak;
+  }
+
   getCurrentPrompt() {
     if (!this.task) {
       return {
