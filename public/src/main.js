@@ -34,6 +34,7 @@ import { SyncChannel } from './sync/channel.js';
 import { parseWindowRole } from './sync/layout-mode.js';
 import { PointerController } from './input/pointer-controller.js';
 import { KeyboardController } from './input/keyboard-controller.js';
+import { MidiController } from './input/midi-controller.js';
 
 const TELEMETRY_SYNC_INTERVAL_MS = 33; // ~30 Hz
 const CHORD_SETTLE_MS = 160;
@@ -174,6 +175,12 @@ function initApp() {
   const btnGlide = document.getElementById('btn-glide-test');
   const btnPromptTest = document.getElementById('btn-prompt-test');
   const btnStopAll = document.getElementById('btn-stop-all');
+
+  const btnMidiEnable = document.getElementById('btn-midi-enable');
+  const midiStatusEl = document.getElementById('midi-status');
+  const ctrlMidiIn = document.getElementById('ctrl-midi-in');
+  const ctrlMidiOut = document.getElementById('ctrl-midi-out');
+  const ctrlMidiBendRange = document.getElementById('ctrl-midi-bend-range');
 
   const spiralCanvasEl = document.getElementById('spiral-canvas');
   const spiralHud = document.getElementById('spiral-hud');
@@ -1201,6 +1208,10 @@ function initApp() {
       console.error('AudioContext konnte nicht aktiviert werden:', err);
     });
 
+    if (ev.source !== 'midi') {
+      midiCtrl?.sendNoteOn(ev.voiceId, ev.outputCents);
+    }
+
     if (state.training.mode !== 'free') {
       evaluateTrainingOnVoiceStart(ev);
     }
@@ -1212,6 +1223,9 @@ function initApp() {
       : '';
     spiral?.setActiveVoice(ev.voiceId, { ...ev, label });
     engine.noteMove(ev.voiceId, ev.outputCents, { radialNorm: ev.radialNorm });
+    if (ev.source !== 'midi') {
+      midiCtrl?.sendNoteMove(ev.voiceId, ev.outputCents);
+    }
     if (heldTrainingVoices.has(ev.voiceId)) {
       heldTrainingVoices.set(ev.voiceId, ev.outputCents);
     }
@@ -1222,6 +1236,9 @@ function initApp() {
   function handleVoiceEnd(ev) {
     spiral?.removeActiveVoice(ev.voiceId);
     engine.noteOff(ev.voiceId);
+    if (ev.source !== 'midi') {
+      midiCtrl?.sendNoteOff(ev.voiceId);
+    }
     if (engine.activeVoices.size === 0) {
       updateSpiralHud(null);
     }
@@ -1243,6 +1260,7 @@ function initApp() {
     keyboardCtrl?.releaseAll();
     spiral?.clearVoices();
     engine.stopAll();
+    midiCtrl?.sendAllNotesOff();
     updateSpiralHud(null);
     const t = engine.getTelemetry();
     renderTelemetry(t);
@@ -1285,6 +1303,80 @@ function initApp() {
     },
     onPanic: () => stopEverything({ broadcast: true }),
   });
+
+  function renderMidiPorts(ports) {
+    if (ctrlMidiIn) {
+      ctrlMidiIn.replaceChildren();
+      const allOpt = document.createElement('option');
+      allOpt.value = 'all';
+      allOpt.textContent = 'Alle Eingänge';
+      const noneOpt = document.createElement('option');
+      noneOpt.value = 'none';
+      noneOpt.textContent = 'Aus';
+      ctrlMidiIn.append(allOpt, noneOpt);
+      for (const port of ports.inputs) {
+        const opt = document.createElement('option');
+        opt.value = port.id;
+        opt.textContent = port.name;
+        ctrlMidiIn.appendChild(opt);
+      }
+      ctrlMidiIn.value = ports.inputId;
+      ctrlMidiIn.disabled = false;
+    }
+
+    if (ctrlMidiOut) {
+      ctrlMidiOut.replaceChildren();
+      const noneOpt = document.createElement('option');
+      noneOpt.value = 'none';
+      noneOpt.textContent = 'Aus';
+      ctrlMidiOut.appendChild(noneOpt);
+      for (const port of ports.outputs) {
+        const opt = document.createElement('option');
+        opt.value = port.id;
+        opt.textContent = port.name;
+        ctrlMidiOut.appendChild(opt);
+      }
+      ctrlMidiOut.value = ports.outputId;
+      ctrlMidiOut.disabled = false;
+    }
+
+    if (midiStatusEl) {
+      midiStatusEl.textContent = `Verbunden (${ports.inputs.length} In / ${ports.outputs.length} Out)`;
+    }
+  }
+
+  const midiCtrl = new MidiController({
+    getDivision: () => getActiveDivision(state),
+    getOvertoneNodes: () => getActiveOvertoneNodes(state),
+    onVoiceStart: handleVoiceStart,
+    onVoiceMove: handleVoiceMove,
+    onVoiceEnd: handleVoiceEnd,
+    onPortsChange: renderMidiPorts,
+    bendRangeSemitones: Number(ctrlMidiBendRange?.value) || 2,
+  });
+
+  if (btnMidiEnable && !midiCtrl.isSupported) {
+    btnMidiEnable.disabled = true;
+    if (midiStatusEl) {
+      midiStatusEl.textContent = 'Nicht unterstützt in diesem Browser';
+    }
+  }
+
+  btnMidiEnable?.addEventListener('click', async () => {
+    try {
+      const ports = await midiCtrl.enable();
+      renderMidiPorts(ports);
+      btnMidiEnable.classList.add('is-active');
+      btnMidiEnable.textContent = 'MIDI aktiv';
+    } catch (err) {
+      if (midiStatusEl) {
+        midiStatusEl.textContent = err?.message ?? 'MIDI-Zugriff verweigert';
+      }
+    }
+  });
+  ctrlMidiIn?.addEventListener('change', () => midiCtrl.setInputId(ctrlMidiIn.value));
+  ctrlMidiOut?.addEventListener('change', () => midiCtrl.setOutputId(ctrlMidiOut.value));
+  ctrlMidiBendRange?.addEventListener('change', () => midiCtrl.setBendRange(Number(ctrlMidiBendRange.value)));
 
   // Scope-Steuerung
   ctrlScopeRef?.addEventListener('change', () => {

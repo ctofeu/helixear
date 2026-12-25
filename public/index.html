@@ -452,6 +452,35 @@
               </div>
               <p class="modal-hint">Kammerton (A4) und Micro-Offset findest du im Tab <strong>Teilungen</strong>.</p>
             </fieldset>
+
+            <fieldset class="dsp-group">
+              <legend>Web MIDI (In / Out)</legend>
+              <div class="control-row">
+                <button type="button" class="btn btn-compact" id="btn-midi-enable">MIDI aktivieren</button>
+                <span class="modal-hint" id="midi-status">Nicht verbunden</span>
+              </div>
+              <div class="param-row">
+                <label class="field field-grow">
+                  <span>MIDI In</span>
+                  <select id="ctrl-midi-in" disabled>
+                    <option value="all">Alle Eingänge</option>
+                    <option value="none">Aus</option>
+                  </select>
+                </label>
+                <label class="field field-grow">
+                  <span>MIDI Out</span>
+                  <select id="ctrl-midi-out" disabled>
+                    <option value="none">Aus</option>
+                  </select>
+                </label>
+              </div>
+              <div class="param-row">
+                <label class="field">
+                  <span>Pitch-Bend-Range (HT)</span>
+                  <input id="ctrl-midi-bend-range" type="number" min="1" max="24" step="1" value="2" />
+                </label>
+              </div>
+            </fieldset>
           </div>
         </div>
 

@@ -51,7 +51,7 @@
   - Direktes Üben schwächster Intervalle/Akkorde aus der Auswertung
   - 5 vordefinierte Trainings-Presets (`public/src/training/presets.js`)
 - [x] **V2.1 — Scala (`.scl`) & `.kbm` Tuning-Import**
-- [ ] **V2.2 — Web MIDI In/Out (inkl. 14-Bit Pitch-Bend)**
+- [x] **V2.2 — Web MIDI In/Out (inkl. 14-Bit Pitch-Bend)**
 - [ ] **V2.3 — MIT-lizenzierte Open-Source-Samples & eigener Sample-Upload**
 
 ## Festgelegte V1-Defaults (offene Punkte aus `SPECS.md` Abschnitt 8)
