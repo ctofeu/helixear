@@ -43,15 +43,19 @@ export class SpiralCanvas {
 
   _handleResize() {
     const parent = this.canvas.parentElement ?? this.canvas;
-    const rect = parent.getBoundingClientRect();
-    const width = Math.max(220, Math.round(rect.width || 420));
-    const height = Math.max(260, Math.round(rect.height || 420));
+    const width = Math.max(220, Math.round(parent.clientWidth || 420));
+    const height = Math.max(260, Math.round(parent.clientHeight || 420));
     const dpr = Math.min(2, window.devicePixelRatio || 1);
 
-    this.canvas.width = Math.round(width * dpr);
-    this.canvas.height = Math.round(height * dpr);
-    this.canvas.style.width = `${width}px`;
-    this.canvas.style.height = `${height}px`;
+    const targetW = Math.round(width * dpr);
+    const targetH = Math.round(height * dpr);
+    if (this.canvas.width === targetW && this.canvas.height === targetH && this._lastDpr === dpr) {
+      return;
+    }
+
+    this._lastDpr = dpr;
+    this.canvas.width = targetW;
+    this.canvas.height = targetH;
     if (this.ctx) {
       this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     }
