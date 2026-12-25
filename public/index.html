@@ -19,10 +19,34 @@
           <p class="brand-sub">Spiral-Instrument &amp; Gehörtraining (V1)</p>
         </div>
       </div>
-      <div class="status-pills" id="core-status" aria-live="polite">
-        <span class="pill">Initialisiere Kern…</span>
+      <div class="header-right">
+        <div class="layout-controls" id="layout-controls" role="group" aria-label="Layout-Modus">
+          <button type="button" class="btn btn-compact is-active" data-layout-mode="split" aria-pressed="true">Split-View</button>
+          <button type="button" class="btn btn-compact" data-layout-mode="tabs" aria-pressed="false">Tabs</button>
+          <button type="button" class="btn btn-compact" data-layout-mode="popout" aria-pressed="false">Pop-out</button>
+          <button type="button" class="btn btn-primary btn-compact" id="btn-open-popout" hidden>DSP-Fenster öffnen</button>
+          <span class="popout-hint" id="popout-hint" hidden></span>
+        </div>
+
+        <div class="popout-controls" id="popout-controls" hidden>
+          <span class="pill pill-accent" id="popout-badge">Pop-out: Sound/DSP</span>
+          <button type="button" class="btn btn-compact" id="btn-close-popout">Fenster schließen</button>
+        </div>
+
+        <div class="status-pills" id="core-status" aria-live="polite">
+          <span class="pill">Initialisiere Kern…</span>
+        </div>
       </div>
     </header>
+
+    <nav class="tab-bar" id="tab-bar" role="tablist" aria-label="Ansichten" hidden>
+      <button type="button" class="btn tab-btn is-active" role="tab" data-tab-target="spiral" aria-selected="true">
+        Spiral-Screen
+      </button>
+      <button type="button" class="btn tab-btn" role="tab" data-tab-target="dsp" aria-selected="false">
+        Sound / DSP-Screen
+      </button>
+    </nav>
 
     <main class="workspace" id="workspace" data-layout="split">
       <section class="panel" id="spiral-screen" aria-labelledby="spiral-title">

@@ -25,7 +25,7 @@
   - Steuerelemente für alle V1-DSP-Parameter, Tuning-Referenz und Profilwahl
   - Live-Frequenzkurve (Real-Pitch inkl. Glide, Detune, Vibrato und Radial-Modulation)
   - Optionale Referenzlinie des Zielknotens und Anzeige der Cent-Abweichung
-- [ ] **Schritt 5 — Multi-Screen-Layout & Synchronisation**
+- [x] **Schritt 5 — Multi-Screen-Layout & Synchronisation**
   - Konfigurierbare Layout-Modi: Split-View, Tabs und Pop-out (zwei Fenster)
   - Zustandssynchronisation zwischen Fenstern via `BroadcastChannel` mit `localStorage`-Fallback
 - [ ] **Schritt 6 — Gehörtraining-Engine (alle 5 Modi)**

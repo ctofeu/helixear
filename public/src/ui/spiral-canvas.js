@@ -75,6 +75,10 @@ export class SpiralCanvas {
     return this.layout;
   }
 
+  forceResize() {
+    this._handleResize();
+  }
+
   setState(state, division) {
     this.state = state;
     this.division = division;

@@ -565,3 +565,51 @@ body {
   font-family: var(--font-mono);
   font-size: 0.8rem;
 }
+
+.header-right {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.65rem 1rem;
+}
+
+.layout-controls,
+.popout-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.popout-hint {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+
+.tab-bar {
+  display: flex;
+  gap: 0.5rem;
+  padding: 0.75rem 1.5rem 0;
+}
+
+.tab-btn {
+  min-width: 150px;
+}
+
+.workspace[data-layout="tabs"],
+.workspace[data-layout="popout"],
+.workspace[data-layout="single"] {
+  grid-template-columns: 1fr;
+}
+
+.workspace[data-layout="popout"] .spiral-stage,
+.workspace[data-layout="tabs"] .spiral-stage,
+.workspace[data-layout="single"] .spiral-stage {
+  min-height: 460px;
+}
+
+[hidden] {
+  display: none !important;
+}

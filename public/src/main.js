@@ -1,11 +1,16 @@
 import { A4_ABS_CENTS, PRESET_DIVISIONS, centsToFrequency, findNearestNode } from './core/tuning.js';
-import { SCHEMA_VERSION, createDefaultState } from './core/state.js';
+import { SCHEMA_VERSION, createDefaultState, migrateState } from './core/state.js';
 import { SynthEngine } from './audio/engine.js';
 import { SpiralCanvas } from './ui/spiral-canvas.js';
 import { PitchScope } from './ui/pitch-scope.js';
 import { DspPanel } from './ui/dsp-panel.js';
+import { LayoutManager } from './ui/layout-manager.js';
+import { SyncChannel } from './sync/channel.js';
+import { parseWindowRole } from './sync/layout-mode.js';
 import { PointerController } from './input/pointer-controller.js';
 import { KeyboardController } from './input/keyboard-controller.js';
+
+const TELEMETRY_SYNC_INTERVAL_MS = 33; // ~30 Hz
 
 function createPill(text, accent = false) {
   const pill = document.createElement('span');
@@ -25,26 +30,39 @@ function getRefFreq(state) {
   });
 }
 
-function renderHeaderPills(state) {
+function renderHeaderPills(state, syncTransport, windowRole) {
   const activeDivision = getActiveDivision(state);
   const refFreq = getRefFreq(state);
   const statusContainer = document.getElementById('core-status');
   if (statusContainer) {
+    const modeLabel = windowRole.isPopout ? `Pop-out (${windowRole.screen.toUpperCase()})` : state.layout.mode;
     statusContainer.replaceChildren(
-      createPill('Kern, Audio, Spirale & DSP bereit', true),
+      createPill(`Sync: ${syncTransport}`, syncTransport === 'broadcast-channel'),
+      createPill(modeLabel),
       createPill(`A4 = ${refFreq.toFixed(1)} Hz`),
       createPill(activeDivision.name),
-      createPill(`neutrality = ${state.training.neutralityCents}¢`),
       createPill(`schema v${SCHEMA_VERSION}`),
     );
   }
 }
 
 function initApp() {
-  const state = createDefaultState();
+  let state = createDefaultState();
+  const windowRole = parseWindowRole(window.location.search);
+  const syncChannel = new SyncChannel();
   const engine = new SynthEngine(state);
 
+  const workspaceEl = document.getElementById('workspace');
+  const spiralScreenEl = document.getElementById('spiral-screen');
   const dspScreenEl = document.getElementById('dsp-screen');
+  const layoutControlsEl = document.getElementById('layout-controls');
+  const popoutControlsEl = document.getElementById('popout-controls');
+  const popoutBadgeEl = document.getElementById('popout-badge');
+  const tabBarEl = document.getElementById('tab-bar');
+  const btnOpenPopout = document.getElementById('btn-open-popout');
+  const popoutHintEl = document.getElementById('popout-hint');
+  const btnClosePopout = document.getElementById('btn-close-popout');
+
   const scopeCanvasEl = document.getElementById('pitch-scope-canvas');
   const scopeReadout = document.getElementById('scope-readout');
   const ctrlScopeRef = document.getElementById('ctrl-scope-ref');
@@ -70,14 +88,21 @@ function initApp() {
   const btnOctaveUp = document.getElementById('btn-octave-up');
   const octaveLabel = document.getElementById('octave-label');
 
+  if (popoutBadgeEl && windowRole.isPopout) {
+    popoutBadgeEl.textContent = windowRole.screen === 'spiral' ? 'Pop-out: Spirale' : 'Pop-out: Sound/DSP';
+  }
+
   let radialNorm = 0.5;
   let rafId = null;
   let scopeTailUntilMs = 0;
+  let lastTelemetrySyncMs = 0;
+  let isApplyingRemoteState = false;
   let glideTimer = null;
   const heldPointers = new Set();
 
   const spiral = spiralCanvasEl ? new SpiralCanvas(spiralCanvasEl, { minOctave: 2, maxOctave: 6 }) : null;
   const scope = scopeCanvasEl ? new PitchScope(scopeCanvasEl, { windowMs: 4000 }) : null;
+  let dspPanel = null;
 
   function syncScopeOptions() {
     scope?.setOptions({
@@ -88,11 +113,29 @@ function initApp() {
     });
   }
 
-  spiral?.setState(state, getActiveDivision(state));
-  syncScopeOptions();
+  function syncSpiralControlsFromState() {
+    if (ctrlDivision) {
+      ctrlDivision.value = state.tuning.divisionId;
+    }
+    if (ctrlRadialTarget) {
+      ctrlRadialTarget.value = state.input.radialTarget;
+    }
+    if (ctrlSnapEnabled) {
+      ctrlSnapEnabled.checked = Boolean(state.input.snapEnabled);
+    }
+    if (ctrlSnapRadius) {
+      ctrlSnapRadius.value = String(state.input.snapRadiusCents);
+    }
+    if (snapRadiusValue) {
+      snapRadiusValue.textContent = `${state.input.snapRadiusCents}¢`;
+    }
+    if (ctrlTrailEnabled) {
+      ctrlTrailEnabled.checked = Boolean(state.input.showSpiralTrail);
+    }
+  }
 
-  function renderTelemetry() {
-    const t = engine.getTelemetry();
+  function renderTelemetry(telemetryOverride = null) {
+    const t = telemetryOverride ?? engine.getTelemetry();
 
     if (telemetryPills) {
       telemetryPills.replaceChildren(
@@ -163,7 +206,12 @@ function initApp() {
       const nowMs = performance.now();
       const t = engine.getTelemetry();
       scope?.pushTelemetry(t, nowMs);
-      renderTelemetry();
+      renderTelemetry(t);
+
+      if (nowMs - lastTelemetrySyncMs >= TELEMETRY_SYNC_INTERVAL_MS) {
+        lastTelemetrySyncMs = nowMs;
+        syncChannel.send('TELEMETRY', { telemetry: t });
+      }
 
       const hasVoices = t.activeVoiceCount > 0 || engine.releasingVoices.size > 0;
       if (hasVoices) {
@@ -186,17 +234,106 @@ function initApp() {
     }
   }
 
-  function syncAll() {
+  function resizeVisibleCanvases() {
+    requestAnimationFrame(() => {
+      if (spiralScreenEl && !spiralScreenEl.hidden) {
+        spiral?.forceResize();
+      }
+      if (dspScreenEl && !dspScreenEl.hidden) {
+        scope?.forceResize();
+      }
+    });
+  }
+
+  const layoutManager = new LayoutManager({
+    workspaceEl,
+    spiralScreenEl,
+    dspScreenEl,
+    layoutControlsEl,
+    popoutControlsEl,
+    tabBarEl,
+    btnOpenPopout,
+    popoutHintEl,
+    btnClosePopout,
+    windowRole,
+    state,
+    onLayoutChange: () => syncAll({ broadcast: true }),
+    onVisibilityChange: () => resizeVisibleCanvases(),
+  });
+
+  function syncAll({ broadcast = true } = {}) {
     engine.syncState(state);
     spiral?.setState(state, getActiveDivision(state));
+    syncSpiralControlsFromState();
     syncScopeOptions();
-    renderHeaderPills(state);
+    renderHeaderPills(state, syncChannel.transport, windowRole);
     renderTelemetry();
+
+    if (broadcast && !isApplyingRemoteState) {
+      syncChannel.send('STATE_SYNC', state);
+    }
   }
 
   if (dspScreenEl) {
-    new DspPanel(dspScreenEl, state, {
-      onChange: () => syncAll(),
+    dspPanel = new DspPanel(dspScreenEl, state, {
+      onChange: () => syncAll({ broadcast: true }),
+    });
+  }
+
+  spiral?.setState(state, getActiveDivision(state));
+  syncSpiralControlsFromState();
+  syncScopeOptions();
+
+  // Eingehende Synchronisations-Nachrichten verarbeiten
+  syncChannel.subscribe((msg) => {
+    if (msg.type === 'HELLO') {
+      layoutManager.setPeerConnected(true);
+      if (!windowRole.isPopout) {
+        syncChannel.send('STATE_SYNC', state);
+      }
+      return;
+    }
+
+    if (msg.type === 'POPOUT_CLOSED') {
+      layoutManager.setPeerConnected(false);
+      return;
+    }
+
+    if (msg.type === 'STATE_SYNC' && msg.payload) {
+      isApplyingRemoteState = true;
+      try {
+        const next = migrateState(msg.payload);
+        // Layout-Modus des lokalen Fensters bei Pop-out-Kindfenster unangetastet lassen
+        state = windowRole.isPopout ? { ...next, layout: state.layout } : next;
+        dspPanel?.syncFromState(state);
+        if (!windowRole.isPopout) {
+          layoutManager.syncFromState(state);
+        }
+        syncAll({ broadcast: false });
+      } finally {
+        isApplyingRemoteState = false;
+      }
+      return;
+    }
+
+    if (msg.type === 'TELEMETRY' && msg.payload?.telemetry) {
+      // Immer lokale Zeitbasis verwenden, da performance.now() pro Fenster bei 0 startet
+      const localNowMs = performance.now();
+      scope?.pushTelemetry(msg.payload.telemetry, localNowMs);
+      renderTelemetry(msg.payload.telemetry);
+      return;
+    }
+
+    if (msg.type === 'COMMAND' && msg.payload?.action === 'stopAll') {
+      stopEverything({ broadcast: false });
+    }
+  });
+
+  if (windowRole.isPopout) {
+    syncChannel.send('HELLO', { screen: windowRole.screen });
+    window.addEventListener('beforeunload', () => {
+      syncChannel.send('POPOUT_CLOSED', { screen: windowRole.screen });
+      syncChannel.destroy();
     });
   }
 
@@ -235,7 +372,7 @@ function initApp() {
     scheduleTelemetryLoop();
   }
 
-  function stopEverything() {
+  function stopEverything({ broadcast = true } = {}) {
     if (glideTimer !== null) {
       clearTimeout(glideTimer);
       glideTimer = null;
@@ -247,7 +384,12 @@ function initApp() {
     spiral?.clearVoices();
     engine.stopAll();
     updateSpiralHud(null);
-    renderTelemetry();
+    const t = engine.getTelemetry();
+    renderTelemetry(t);
+    if (broadcast) {
+      syncChannel.send('TELEMETRY', { telemetry: t });
+      syncChannel.send('COMMAND', { action: 'stopAll' });
+    }
   }
 
   const pointerCtrl = spiralCanvasEl
@@ -278,7 +420,7 @@ function initApp() {
     onRadialChange: (nextRadial) => {
       radialNorm = nextRadial;
     },
-    onPanic: stopEverything,
+    onPanic: () => stopEverything({ broadcast: true }),
   });
 
   // Scope-Steuerung
@@ -293,15 +435,15 @@ function initApp() {
   // Spiral-Steuerleiste
   ctrlDivision?.addEventListener('change', () => {
     state.tuning.divisionId = ctrlDivision.value;
-    syncAll();
+    syncAll({ broadcast: true });
   });
   ctrlRadialTarget?.addEventListener('change', () => {
     state.input.radialTarget = ctrlRadialTarget.value;
-    syncAll();
+    syncAll({ broadcast: true });
   });
   ctrlSnapEnabled?.addEventListener('change', () => {
     state.input.snapEnabled = ctrlSnapEnabled.checked;
-    syncAll();
+    syncAll({ broadcast: true });
   });
   ctrlSnapRadius?.addEventListener('input', () => {
     const val = Number(ctrlSnapRadius.value);
@@ -309,11 +451,11 @@ function initApp() {
     if (snapRadiusValue) {
       snapRadiusValue.textContent = `${val}¢`;
     }
-    syncAll();
+    syncAll({ broadcast: true });
   });
   ctrlTrailEnabled?.addEventListener('change', () => {
     state.input.showSpiralTrail = ctrlTrailEnabled.checked;
-    syncAll();
+    syncAll({ broadcast: true });
   });
   btnOctaveDown?.addEventListener('click', () => {
     keyboardCtrl.setOctave(keyboardCtrl.baseOctave - 1);
@@ -412,9 +554,9 @@ function initApp() {
     scheduleTelemetryLoop();
   });
 
-  btnStopAll?.addEventListener('click', stopEverything);
+  btnStopAll?.addEventListener('click', () => stopEverything({ broadcast: true }));
 
-  renderHeaderPills(state);
+  renderHeaderPills(state, syncChannel.transport, windowRole);
   renderTelemetry();
 }
 

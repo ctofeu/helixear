@@ -87,6 +87,10 @@ export class PitchScope {
     this.render();
   }
 
+  forceResize() {
+    this._handleResize();
+  }
+
   pushTelemetry(telemetry, nowMs = performance.now()) {
     const voices = telemetry?.voices ?? [];
     this.buffer.pushSample(nowMs, voices);
