@@ -1,0 +1,141 @@
+name: Deploy to GitHub Pages
+
+on:
+  push:
+    branches:
+      - main
+    paths-ignore:
+      - "SPECS.md"
+      - "README.md"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    outputs:
+      has_site: ${{ steps.detect.outputs.has_site }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Detect deployable site
+        id: detect
+        shell: bash
+        run: |
+          if [ -f package.json ] && jq -e '.scripts.build' package.json >/dev/null 2>&1; then
+            echo "mode=node" >> "$GITHUB_OUTPUT"
+            echo "has_site=true" >> "$GITHUB_OUTPUT"
+          elif [ -f public/index.html ]; then
+            echo "mode=public" >> "$GITHUB_OUTPUT"
+            echo "has_site=true" >> "$GITHUB_OUTPUT"
+          elif [ -f index.html ]; then
+            echo "mode=root" >> "$GITHUB_OUTPUT"
+            echo "has_site=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "mode=none" >> "$GITHUB_OUTPUT"
+            echo "has_site=false" >> "$GITHUB_OUTPUT"
+            echo "No deployable site found yet (no package.json build script, public/index.html, or index.html). Skipping Pages deployment." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Setup Pages
+        if: steps.detect.outputs.has_site == 'true'
+        id: pages
+        uses: actions/configure-pages@v5
+
+      - name: Setup Node.js
+        if: steps.detect.outputs.mode == 'node'
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Build Node project
+        if: steps.detect.outputs.mode == 'node'
+        shell: bash
+        env:
+          RAW_BASE_PATH: ${{ steps.pages.outputs.base_path }}
+        run: |
+          if [ -n "$RAW_BASE_PATH" ]; then
+            export BASE_PATH="${RAW_BASE_PATH%/}/"
+          else
+            export BASE_PATH="/"
+          fi
+          export VITE_BASE_PATH="$BASE_PATH"
+
+          if [ -f pnpm-lock.yaml ]; then
+            corepack enable
+            pnpm install --frozen-lockfile
+            pnpm run build
+          elif [ -f yarn.lock ]; then
+            corepack enable
+            yarn install --frozen-lockfile
+            yarn build
+          elif [ -f package-lock.json ]; then
+            npm ci
+            npm run build
+          else
+            npm install
+            npm run build
+          fi
+
+          mkdir -p _site
+          if [ -d dist ]; then
+            cp -a dist/. _site/
+          elif [ -d build ]; then
+            cp -a build/. _site/
+          else
+            echo "Error: build completed but neither dist/ nor build/ was produced." >&2
+            exit 1
+          fi
+
+      - name: Stage static files
+        if: steps.detect.outputs.mode == 'public' || steps.detect.outputs.mode == 'root'
+        shell: bash
+        run: |
+          mkdir -p _site
+          if [ "${{ steps.detect.outputs.mode }}" = "public" ]; then
+            cp -a public/. _site/
+          else
+            rsync -a \
+              --exclude='.git/' \
+              --exclude='.github/' \
+              --exclude='_site/' \
+              --exclude='node_modules/' \
+              --exclude='.gitignore' \
+              --exclude='.gitattributes' \
+              --exclude='SPECS.md' \
+              --exclude='README.md' \
+              --exclude='LICENSE*' \
+              ./ _site/
+          fi
+
+      - name: Ensure .nojekyll
+        if: steps.detect.outputs.has_site == 'true'
+        shell: bash
+        run: touch _site/.nojekyll
+
+      - name: Upload Pages artifact
+        if: steps.detect.outputs.has_site == 'true'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    if: needs.build.outputs.has_site == 'true'
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
