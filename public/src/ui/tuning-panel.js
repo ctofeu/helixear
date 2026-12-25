@@ -1,4 +1,5 @@
 import { OVERTONE_DIVISION_ID, PRESET_DIVISIONS } from '../core/tuning.js';
+import { SCALA_EXAMPLES, parseScalaKbm, parseScalaScl } from '../core/scala-parser.js';
 import { parseCustomDivisionInput } from '../storage/persistence.js';
 
 const PRESET_TEMPLATES = {
@@ -30,12 +31,14 @@ export class TuningPanel {
     onSaveCustomDivision,
     onActivateDivision,
     onDeleteCustomDivision,
+    onApplyKbm = null,
   }) {
     this.root = root;
     this.state = state;
     this.onSaveCustomDivision = onSaveCustomDivision;
     this.onActivateDivision = onActivateDivision;
     this.onDeleteCustomDivision = onDeleteCustomDivision;
+    this.onApplyKbm = onApplyKbm;
 
     this.els = {
       notice: root.querySelector('#tuning-tab-notice'),
@@ -51,6 +54,13 @@ export class TuningPanel {
       btnSaveDiv: root.querySelector('#btn-save-division'),
       customList: root.querySelector('#custom-division-list'),
       templateBtns: [...root.querySelectorAll('[data-division-template]')],
+      scalaExampleBtns: [...root.querySelectorAll('[data-scala-example]')],
+      btnImportScl: root.querySelector('#btn-import-scl'),
+      inputImportScl: root.querySelector('#input-import-scl'),
+      btnImportKbm: root.querySelector('#btn-import-kbm'),
+      inputImportKbm: root.querySelector('#input-import-kbm'),
+      scalaSclText: root.querySelector('#scala-scl-text'),
+      btnApplyScl: root.querySelector('#btn-apply-scl'),
     };
 
     this._bindEvents();
@@ -129,6 +139,84 @@ export class TuningPanel {
         this.setNotice(`Teilung "${division.name}" gespeichert und aktiviert.`, 'hit');
       } catch (err) {
         this.setNotice(err?.message ?? 'Teilung konnte nicht gespeichert werden.', 'miss');
+      }
+    });
+
+    for (const btn of this.els.scalaExampleBtns) {
+      btn.addEventListener('click', () => {
+        const example = SCALA_EXAMPLES[btn.dataset.scalaExample];
+        if (!example) {
+          return;
+        }
+        if (this.els.scalaSclText) {
+          this.els.scalaSclText.value = example.scl;
+        }
+        try {
+          const division = parseScalaScl(example.scl, { fallbackName: example.name });
+          this.onSaveCustomDivision?.(division);
+          this.setNotice(`Scala-Beispiel "${division.name}" (${division.cents.length} Stufen) aktiviert.`, 'hit');
+        } catch (err) {
+          this.setNotice(err?.message ?? 'Scala-Beispiel konnte nicht geladen werden.', 'miss');
+        }
+      });
+    }
+
+    this.els.btnApplyScl?.addEventListener('click', () => {
+      try {
+        const division = parseScalaScl(this.els.scalaSclText?.value ?? '');
+        this.onSaveCustomDivision?.(division);
+        this.setNotice(`Scala "${division.name}" (${division.cents.length} Stufen) gespeichert und aktiviert.`, 'hit');
+      } catch (err) {
+        this.setNotice(err?.message ?? 'Scala (.scl) konnte nicht gelesen werden.', 'miss');
+      }
+    });
+
+    this.els.btnImportScl?.addEventListener('click', () => {
+      this.els.inputImportScl?.click();
+    });
+
+    this.els.inputImportScl?.addEventListener('change', async () => {
+      const file = this.els.inputImportScl.files?.[0];
+      if (!file) {
+        return;
+      }
+      try {
+        const text = await file.text();
+        if (this.els.scalaSclText) {
+          this.els.scalaSclText.value = text;
+        }
+        const fallbackName = file.name.replace(/\.[^.]+$/, '');
+        const division = parseScalaScl(text, { fallbackName });
+        this.onSaveCustomDivision?.(division);
+        this.setNotice(`Scala-Datei "${division.name}" (${division.cents.length} Stufen) importiert.`, 'hit');
+      } catch (err) {
+        this.setNotice(`Scala-Import fehlgeschlagen: ${err?.message ?? 'Ungültige Datei'}`, 'miss');
+      } finally {
+        this.els.inputImportScl.value = '';
+      }
+    });
+
+    this.els.btnImportKbm?.addEventListener('click', () => {
+      this.els.inputImportKbm?.click();
+    });
+
+    this.els.inputImportKbm?.addEventListener('change', async () => {
+      const file = this.els.inputImportKbm.files?.[0];
+      if (!file) {
+        return;
+      }
+      try {
+        const text = await file.text();
+        const kbm = parseScalaKbm(text);
+        this.onApplyKbm?.(kbm);
+        this.setNotice(
+          `KBM geladen: Referenz MIDI ${kbm.referenceNote} = ${kbm.referenceHz.toFixed(2)} Hz (A4 ≈ ${kbm.derivedA4Hz.toFixed(2)} Hz).`,
+          'hit',
+        );
+      } catch (err) {
+        this.setNotice(`KBM-Import fehlgeschlagen: ${err?.message ?? 'Ungültige Datei'}`, 'miss');
+      } finally {
+        this.els.inputImportKbm.value = '';
       }
     });
   }

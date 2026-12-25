@@ -663,6 +663,28 @@
             </div>
             <ul class="item-list" id="custom-division-list"></ul>
           </fieldset>
+
+          <fieldset class="dsp-group">
+            <legend>Scala-Import (.scl / .kbm)</legend>
+            <div class="control-row">
+              <button type="button" class="btn btn-compact" data-scala-example="werckmeister-3">Werckmeister III</button>
+              <button type="button" class="btn btn-compact" data-scala-example="pythagorean-12">Pythagoreisch</button>
+              <button type="button" class="btn btn-compact" data-scala-example="slendro-5">Slendro (5)</button>
+            </div>
+            <div class="control-row">
+              <button type="button" class="btn btn-compact" id="btn-import-scl">.scl-Datei laden</button>
+              <input id="input-import-scl" type="file" accept=".scl,.txt" hidden />
+              <button type="button" class="btn btn-compact" id="btn-import-kbm">.kbm-Datei laden</button>
+              <input id="input-import-kbm" type="file" accept=".kbm,.txt" hidden />
+            </div>
+            <label class="field">
+              <span>Scala (.scl)-Text einfügen oder bearbeiten</span>
+              <textarea id="scala-scl-text" rows="4" placeholder="! Meine Skala&#10;Meine Skala&#10;5&#10;240.0&#10;480.0&#10;720.0&#10;960.0&#10;2/1"></textarea>
+            </label>
+            <div class="control-row">
+              <button type="button" class="btn btn-primary btn-compact" id="btn-apply-scl">Scala (.scl) aktivieren</button>
+            </div>
+          </fieldset>
         </div>
       </section>
     </main>

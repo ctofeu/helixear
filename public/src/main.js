@@ -972,6 +972,13 @@ function initApp() {
         }
         syncAll({ broadcast: true, persist: true, immediatePersist: true });
       },
+      onApplyKbm: (kbm) => {
+        if (kbm && Number.isFinite(kbm.derivedA4Hz)) {
+          state.tuning.a4Hz = Math.min(500, Math.max(380, Math.round(kbm.derivedA4Hz * 100) / 100));
+          dspPanel?.syncFromState(state);
+          syncAll({ broadcast: true, persist: true, immediatePersist: true });
+        }
+      },
     });
   }
 
