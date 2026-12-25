@@ -46,6 +46,9 @@ export class SynthEngine {
     this.voiceBusGain = null;
     this.limiter = null;
     this.masterGainNode = null;
+    this.analyser = null;
+    this._waveformBuffer = null;
+    this._byteWaveformBuffer = null;
     this._limiterRouted = null;
 
     this.activeVoices = new Map();
@@ -74,6 +77,18 @@ export class SynthEngine {
     );
 
     this.masterGainNode.connect(ctx.destination);
+    if (typeof ctx.createAnalyser === 'function') {
+      this.analyser = ctx.createAnalyser();
+      this.analyser.fftSize = 2048;
+      this.analyser.smoothingTimeConstant = 0;
+      this.masterGainNode.connect(this.analyser);
+      this._waveformBuffer = new Float32Array(this.analyser.fftSize);
+      this._byteWaveformBuffer = new Uint8Array(this.analyser.fftSize);
+    } else {
+      this.analyser = null;
+      this._waveformBuffer = null;
+      this._byteWaveformBuffer = null;
+    }
     this._limiterRouted = null;
     this._applyLimiterRouting(this.state.synth.audio.limiterEnabled);
   }
@@ -151,6 +166,31 @@ export class SynthEngine {
     return this.sampleBank.loadCustomFile(ctx, file, { baseCents });
   }
 
+  get isPreviewing() {
+    return Boolean(this._previewSource);
+  }
+
+  getWaveformSnapshot() {
+    if (!this.analyser || !this._waveformBuffer) {
+      return null;
+    }
+    if (typeof this.analyser.getFloatTimeDomainData === 'function') {
+      this.analyser.getFloatTimeDomainData(this._waveformBuffer);
+      return this._waveformBuffer;
+    }
+    if (typeof this.analyser.getByteTimeDomainData === 'function') {
+      if (!this._byteWaveformBuffer || this._byteWaveformBuffer.length !== this._waveformBuffer.length) {
+        this._byteWaveformBuffer = new Uint8Array(this._waveformBuffer.length);
+      }
+      this.analyser.getByteTimeDomainData(this._byteWaveformBuffer);
+      for (let i = 0; i < this._byteWaveformBuffer.length; i += 1) {
+        this._waveformBuffer[i] = (this._byteWaveformBuffer[i] - 128) / 128;
+      }
+      return this._waveformBuffer;
+    }
+    return null;
+  }
+
   stopPreview() {
     if (!this._previewSource) {
       return;
@@ -206,6 +246,9 @@ export class SynthEngine {
     this.voiceBusGain = null;
     this.limiter = null;
     this.masterGainNode = null;
+    this.analyser = null;
+    this._waveformBuffer = null;
+    this._byteWaveformBuffer = null;
     this._limiterRouted = null;
 
     if (oldCtx && typeof oldCtx.close === 'function') {
@@ -413,6 +456,9 @@ export class SynthEngine {
     this.voiceBusGain = null;
     this.limiter = null;
     this.masterGainNode = null;
+    this.analyser = null;
+    this._waveformBuffer = null;
+    this._byteWaveformBuffer = null;
     this._limiterRouted = null;
   }
 }

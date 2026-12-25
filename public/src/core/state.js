@@ -89,6 +89,8 @@ export function createDefaultState() {
       showSpiralTrail: true,
       trailDurationMs: 1800,
       showCentOffsetOnSpiral: true,
+      showPitchScope: true,
+      showOscilloscope: true,
     },
     synth: {
       audio: {
@@ -288,6 +290,12 @@ export function migrateState(raw) {
       showCentOffsetOnSpiral: typeof input.showCentOffsetOnSpiral === 'boolean'
         ? input.showCentOffsetOnSpiral
         : defaults.input.showCentOffsetOnSpiral,
+      showPitchScope: typeof input.showPitchScope === 'boolean'
+        ? input.showPitchScope
+        : defaults.input.showPitchScope,
+      showOscilloscope: typeof input.showOscilloscope === 'boolean'
+        ? input.showOscilloscope
+        : defaults.input.showOscilloscope,
     },
     synth: {
       audio: {

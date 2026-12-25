@@ -35,6 +35,8 @@ test('createDefaultState liefert gültige V1-Defaults gemäß SPECS.md', () => {
   assert.equal(state.training.absoluteMinCents, null);
   assert.equal(state.training.absoluteMaxCents, null);
   assert.equal(state.synth.separateTrainingProfiles, false);
+  assert.equal(state.input.showPitchScope, true);
+  assert.equal(state.input.showOscilloscope, true);
   assert.equal(state.synth.audio.autoGainPolyphony, true);
   assert.equal(state.synth.audio.limiterEnabled, true);
 });
@@ -107,6 +109,8 @@ test('migrateState klemmt Grenzwerte und bereinigt ungültige Enums', () => {
 
   assert.equal(migrateState({ input: { radialTarget: 'vibratoRate' } }).input.radialTarget, 'vibratoRate');
   assert.equal(migrateState({ input: { radialTarget: 'volume' } }).input.radialTarget, 'volume');
+  assert.equal(migrateState({ input: { showPitchScope: false } }).input.showPitchScope, false);
+  assert.equal(migrateState({ input: { showOscilloscope: false } }).input.showOscilloscope, false);
 
   // Migration und Clamping neuer Trainings-Parameter
   const trainingMigrated = migrateState({

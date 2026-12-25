@@ -252,7 +252,18 @@
         </header>
 
         <div class="panel-body side-pane dsp-panel-body" id="side-pane-dsp" data-side-pane="dsp" role="tabpanel">
-          <div class="scope-card" aria-label="Echtzeit-Frequenzkurve">
+          <div class="scope-toggles-bar" aria-label="Anzeigen ein- oder ausblenden">
+            <label class="toggle">
+              <input id="ctrl-show-pitch-scope" type="checkbox" checked />
+              <span>Real-Pitch Kurve</span>
+            </label>
+            <label class="toggle">
+              <input id="ctrl-show-oscilloscope" type="checkbox" checked />
+              <span>Oszilloskop (Schwingung)</span>
+            </label>
+          </div>
+
+          <div class="scope-card" id="pitch-scope-card" aria-label="Echtzeit-Frequenzkurve">
             <div class="scope-header">
               <div class="scope-title-group">
                 <h3>Real-Pitch Kurve</h3>
@@ -272,6 +283,18 @@
             </div>
             <div class="scope-stage">
               <canvas id="pitch-scope-canvas" aria-label="Echtzeit-Frequenzkurve mit optionaler Ziel-Referenzlinie"></canvas>
+            </div>
+          </div>
+
+          <div class="scope-card" id="oscilloscope-card" aria-label="Oszilloskop (Schwingungsform)">
+            <div class="scope-header">
+              <div class="scope-title-group">
+                <h3>Oszilloskop (Schwingung)</h3>
+                <span class="scope-readout">Zeitbereich · Nulldurchgangs-Trigger</span>
+              </div>
+            </div>
+            <div class="scope-stage oscilloscope-stage">
+              <canvas id="oscilloscope-canvas" aria-label="Echtzeit-Oszilloskop der aktuellen Audioschwingung"></canvas>
             </div>
           </div>
 

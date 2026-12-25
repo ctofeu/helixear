@@ -20,6 +20,7 @@ import { SHARE_HASH_PREFIX, decodeSharePayload } from './storage/share-codec.js'
 import { SynthEngine } from './audio/engine.js';
 import { SpiralCanvas } from './ui/spiral-canvas.js';
 import { PitchScope } from './ui/pitch-scope.js';
+import { Oscilloscope, findRisingZeroCrossing } from './ui/oscilloscope.js';
 import { DspPanel } from './ui/dsp-panel.js';
 import { LayoutManager } from './ui/layout-manager.js';
 import { TrainingPanel } from './ui/training-panel.js';
@@ -167,6 +168,11 @@ function initApp() {
   const scopeReadout = document.getElementById('scope-readout');
   const ctrlScopeRef = document.getElementById('ctrl-scope-ref');
   const btnScopeClear = document.getElementById('btn-scope-clear');
+  const pitchScopeCardEl = document.getElementById('pitch-scope-card');
+  const oscilloscopeCardEl = document.getElementById('oscilloscope-card');
+  const oscilloscopeCanvasEl = document.getElementById('oscilloscope-canvas');
+  const ctrlShowPitchScope = document.getElementById('ctrl-show-pitch-scope');
+  const ctrlShowOscilloscope = document.getElementById('ctrl-show-oscilloscope');
 
   const telemetryPills = document.getElementById('audio-telemetry');
   const btnEnable = document.getElementById('btn-audio-enable');
@@ -245,6 +251,7 @@ function initApp() {
     ? new SpiralCanvas(spiralCanvasEl, { minCents: state.tuning.minCents, maxCents: state.tuning.maxCents })
     : null;
   const scope = scopeCanvasEl ? new PitchScope(scopeCanvasEl, { windowMs: 4000 }) : null;
+  const oscilloscope = oscilloscopeCanvasEl ? new Oscilloscope(oscilloscopeCanvasEl) : null;
   let dspPanel = null;
   let trainingPanel = null;
   let tuningPanel = null;
@@ -728,6 +735,23 @@ function initApp() {
     }
   }
 
+  function syncScopeVisibility() {
+    const showPitch = state.input.showPitchScope !== false;
+    const showOsc = state.input.showOscilloscope !== false;
+    if (ctrlShowPitchScope) {
+      ctrlShowPitchScope.checked = showPitch;
+    }
+    if (ctrlShowOscilloscope) {
+      ctrlShowOscilloscope.checked = showOsc;
+    }
+    if (pitchScopeCardEl) {
+      pitchScopeCardEl.hidden = !showPitch;
+    }
+    if (oscilloscopeCardEl) {
+      oscilloscopeCardEl.hidden = !showOsc;
+    }
+  }
+
   function scheduleTelemetryLoop() {
     if (rafId !== null) {
       return;
@@ -735,15 +759,29 @@ function initApp() {
     const tick = () => {
       const nowMs = performance.now();
       const t = engine.getTelemetry();
-      scope?.pushTelemetry(t, nowMs);
+      const showPitch = state.input.showPitchScope !== false;
+      const showOsc = state.input.showOscilloscope !== false;
+      if (showPitch) {
+        scope?.pushTelemetry(t, nowMs);
+      }
+      const waveform = showOsc ? engine.getWaveformSnapshot() : null;
+      if (showOsc) {
+        oscilloscope?.render(waveform);
+      }
       renderTelemetry(t);
 
       if (nowMs - lastTelemetrySyncMs >= TELEMETRY_SYNC_INTERVAL_MS) {
         lastTelemetrySyncMs = nowMs;
-        syncChannel.send('TELEMETRY', { telemetry: t });
+        let waveformSlice = null;
+        if (showOsc && waveform && waveform.length >= 256) {
+          const start = findRisingZeroCrossing(waveform);
+          const count = Math.min(256, waveform.length - start);
+          waveformSlice = Array.from(waveform.subarray(start, start + count), (v) => Math.round(v * 1000) / 1000);
+        }
+        syncChannel.send('TELEMETRY', { telemetry: t, waveform: waveformSlice });
       }
 
-      const hasVoices = t.activeVoiceCount > 0 || engine.releasingVoices.size > 0;
+      const hasVoices = t.activeVoiceCount > 0 || engine.releasingVoices.size > 0 || engine.isPreviewing;
       if (hasVoices) {
         scopeTailUntilMs = nowMs + 220;
       }
@@ -751,6 +789,9 @@ function initApp() {
       if (hasVoices || nowMs < scopeTailUntilMs) {
         rafId = requestAnimationFrame(tick);
       } else {
+        if (showOsc) {
+          oscilloscope?.render(null);
+        }
         rafId = null;
       }
     };
@@ -779,7 +820,12 @@ function initApp() {
         spiral?.forceResize();
       }
       if (dspScreenEl && !dspScreenEl.hidden && state.layout.sideTab === 'dsp') {
-        scope?.forceResize();
+        if (pitchScopeCardEl && !pitchScopeCardEl.hidden) {
+          scope?.forceResize();
+        }
+        if (oscilloscopeCardEl && !oscilloscopeCardEl.hidden) {
+          oscilloscope?.forceResize();
+        }
       }
     });
   }
@@ -809,6 +855,7 @@ function initApp() {
     trainingPanel?.syncHelixOptions(state, getActiveDivision(state), getActiveOvertoneNodes(state));
     trainingPanel?.renderAnalytics(state.results);
     tuningPanel?.syncFromState(state);
+    syncScopeVisibility();
     syncScopeOptions();
     renderHeaderPills(state, syncChannel.transport, windowRole);
     renderTelemetry();
@@ -864,6 +911,7 @@ function initApp() {
           const entry = await engine.previewRawSample(sampleId);
           markAudioActiveButton();
           dspPanel?.setSampleStatus(entry ? `Original: ${entry.name}` : 'Bitte zuerst ein Sample laden');
+          scheduleTelemetryLoop();
         } catch (err) {
           dspPanel?.setSampleStatus(`Fehler: ${err?.message ?? 'Sample nicht abspielbar'}`);
         }
@@ -1150,7 +1198,12 @@ function initApp() {
 
     if (msg.type === 'TELEMETRY' && msg.payload?.telemetry) {
       const localNowMs = performance.now();
-      scope?.pushTelemetry(msg.payload.telemetry, localNowMs);
+      if (state.input.showPitchScope !== false) {
+        scope?.pushTelemetry(msg.payload.telemetry, localNowMs);
+      }
+      if (state.input.showOscilloscope !== false && Array.isArray(msg.payload.waveform)) {
+        oscilloscope?.render(msg.payload.waveform);
+      }
       renderTelemetry(msg.payload.telemetry);
       return;
     }
@@ -1441,8 +1494,24 @@ function initApp() {
   ctrlScopeRef?.addEventListener('change', () => {
     syncScopeOptions();
   });
+  ctrlShowPitchScope?.addEventListener('change', () => {
+    state.input.showPitchScope = ctrlShowPitchScope.checked;
+    syncScopeVisibility();
+    resizeVisibleCanvases();
+    syncAll({ broadcast: true, persist: true });
+  });
+  ctrlShowOscilloscope?.addEventListener('change', () => {
+    state.input.showOscilloscope = ctrlShowOscilloscope.checked;
+    syncScopeVisibility();
+    resizeVisibleCanvases();
+    if (!state.input.showOscilloscope) {
+      oscilloscope?.clear();
+    }
+    syncAll({ broadcast: true, persist: true });
+  });
   btnScopeClear?.addEventListener('click', () => {
     scope?.clear();
+    oscilloscope?.clear();
     renderTelemetry();
   });
 
