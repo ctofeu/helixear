@@ -1,7 +1,7 @@
 export const SAMPLE_CATALOG = Object.freeze([
   Object.freeze({
     id: 'piano',
-    name: 'Klavier (C4, MIT)',
+    name: 'Klavier (C4)',
     url: './samples/piano-c4.wav',
     baseCents: 4800,
     loop: false,
@@ -10,7 +10,7 @@ export const SAMPLE_CATALOG = Object.freeze([
   }),
   Object.freeze({
     id: 'strings',
-    name: 'Streicher-Ensemble (C4, MIT)',
+    name: 'Streicher-Ensemble (C4)',
     url: './samples/strings-c4.wav',
     baseCents: 4800,
     loop: true,
@@ -19,7 +19,7 @@ export const SAMPLE_CATALOG = Object.freeze([
   }),
   Object.freeze({
     id: 'marimba',
-    name: 'Marimba (C4, MIT)',
+    name: 'Marimba (C4)',
     url: './samples/marimba-c4.wav',
     baseCents: 4800,
     loop: false,
@@ -28,7 +28,7 @@ export const SAMPLE_CATALOG = Object.freeze([
   }),
   Object.freeze({
     id: 'nylon',
-    name: 'Nylonsaite (C4, MIT)',
+    name: 'Nylonsaite (C4)',
     url: './samples/nylon-c4.wav',
     baseCents: 4800,
     loop: false,
