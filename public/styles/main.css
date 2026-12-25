@@ -916,3 +916,121 @@ a.btn {
   color: #fde68a;
   font-size: 0.84rem;
 }
+
+/* Helix-Vollbildmodus (Double-Tap -> nur das Instrument) */
+.fullscreen-exit-btn {
+  position: fixed;
+  top: 0.75rem;
+  right: 0.75rem;
+  z-index: 920;
+  background: rgba(12, 16, 23, 0.82);
+  border-color: rgba(78, 205, 196, 0.55);
+  backdrop-filter: blur(4px);
+}
+
+body.is-helix-fullscreen {
+  overflow: hidden;
+}
+
+body.is-helix-fullscreen .app-header,
+body.is-helix-fullscreen .tab-bar,
+body.is-helix-fullscreen .app-footer,
+body.is-helix-fullscreen #dsp-screen,
+body.is-helix-fullscreen #spiral-screen > .panel-header,
+body.is-helix-fullscreen .training-bar,
+body.is-helix-fullscreen .spiral-toolbar {
+  display: none !important;
+}
+
+body.is-helix-fullscreen .workspace {
+  padding: 0;
+  gap: 0;
+}
+
+body.is-helix-fullscreen #spiral-screen {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+body.is-helix-fullscreen .spiral-panel-body {
+  padding: 0;
+}
+
+body.is-helix-fullscreen .spiral-stage {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100dvh;
+  min-height: 100dvh;
+  z-index: 900;
+  border: 0;
+  border-radius: 0;
+  background: radial-gradient(circle at center, #111b2a 0%, #090d14 74%);
+}
+
+body.is-helix-fullscreen .spiral-hud {
+  position: fixed;
+  bottom: 0.75rem;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 915;
+  max-width: calc(100vw - 1.5rem);
+  pointer-events: none;
+  background: rgba(12, 16, 23, 0.78);
+  backdrop-filter: blur(4px);
+}
+
+/* Share- / QR-Modal */
+.share-layout {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  align-items: flex-start;
+}
+
+.qr-preview-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.qr-preview {
+  width: 220px;
+  height: 220px;
+  padding: 0.35rem;
+  border-radius: 10px;
+  background: #ffffff;
+  border: 1px solid var(--border);
+  display: grid;
+  place-items: center;
+}
+
+.qr-preview svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.share-actions-col {
+  flex: 1;
+  min-width: 240px;
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.qr-scan-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.5rem;
+}
+
+.qr-video {
+  width: min(320px, 100%);
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: #000;
+}

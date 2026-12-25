@@ -1,5 +1,6 @@
 import { applySnap } from '../core/tuning.js';
 import { computeDraggedCents, pointToSpiralHit } from '../ui/spiral-geometry.js';
+import { DoubleTapDetector } from './double-tap.js';
 
 export class PointerController {
   constructor(canvas, {
@@ -9,6 +10,7 @@ export class PointerController {
     onVoiceStart,
     onVoiceMove,
     onVoiceEnd,
+    onDoubleTap,
   }) {
     this.canvas = canvas;
     this.getLayout = getLayout;
@@ -17,18 +19,21 @@ export class PointerController {
     this.onVoiceStart = onVoiceStart;
     this.onVoiceMove = onVoiceMove;
     this.onVoiceEnd = onVoiceEnd;
+    this.onDoubleTap = onDoubleTap;
 
     this.activePointers = new Map();
+    this.doubleTap = new DoubleTapDetector();
 
     this._onPointerDown = (event) => this.handlePointerDown(event);
     this._onPointerMove = (event) => this.handlePointerMove(event);
     this._onPointerUp = (event) => this.handlePointerEnd(event);
+    this._onPointerCancel = (event) => this.handlePointerCancel(event);
 
     this.canvas.addEventListener('pointerdown', this._onPointerDown);
     this.canvas.addEventListener('pointermove', this._onPointerMove);
     this.canvas.addEventListener('pointerup', this._onPointerUp);
-    this.canvas.addEventListener('pointercancel', this._onPointerUp);
-    this.canvas.addEventListener('lostpointercapture', this._onPointerUp);
+    this.canvas.addEventListener('pointercancel', this._onPointerCancel);
+    this.canvas.addEventListener('lostpointercapture', this._onPointerCancel);
   }
 
   _localCoords(event) {
@@ -64,6 +69,16 @@ export class PointerController {
       prevRawCents: hit.rawCents,
     });
 
+    if (this.onDoubleTap) {
+      this.doubleTap.onPointerDown({
+        pointerId: event.pointerId,
+        x,
+        y,
+        timeMs: performance.now(),
+        activeCount: this.activePointers.size,
+      });
+    }
+
     this.onVoiceStart?.({
       voiceId,
       pointerId: event.pointerId,
@@ -86,6 +101,10 @@ export class PointerController {
     event.preventDefault();
 
     const { x, y } = this._localCoords(event);
+    if (this.onDoubleTap) {
+      this.doubleTap.onPointerMove({ pointerId: event.pointerId, x, y });
+    }
+
     const layout = this.getLayout();
     const hit = pointToSpiralHit(x, y, layout);
     const draggedRawCents = computeDraggedCents({
@@ -124,7 +143,31 @@ export class PointerController {
     if (!entry) {
       return;
     }
+    const { x, y } = this._localCoords(event);
     this.activePointers.delete(event.pointerId);
+    this.onVoiceEnd?.({
+      voiceId: entry.voiceId,
+      pointerId: event.pointerId,
+      source: 'pointer',
+    });
+
+    if (this.onDoubleTap && this.doubleTap.onPointerUp({
+      pointerId: event.pointerId,
+      x,
+      y,
+      timeMs: performance.now(),
+    })) {
+      this.onDoubleTap({ x, y });
+    }
+  }
+
+  handlePointerCancel(event) {
+    const entry = this.activePointers.get(event.pointerId);
+    if (!entry) {
+      return;
+    }
+    this.activePointers.delete(event.pointerId);
+    this.doubleTap.onPointerCancel(event.pointerId);
     this.onVoiceEnd?.({
       voiceId: entry.voiceId,
       pointerId: event.pointerId,
@@ -134,6 +177,7 @@ export class PointerController {
 
   clearAll() {
     this.activePointers.clear();
+    this.doubleTap.reset();
   }
 
   destroy() {
@@ -141,7 +185,7 @@ export class PointerController {
     this.canvas.removeEventListener('pointerdown', this._onPointerDown);
     this.canvas.removeEventListener('pointermove', this._onPointerMove);
     this.canvas.removeEventListener('pointerup', this._onPointerUp);
-    this.canvas.removeEventListener('pointercancel', this._onPointerUp);
-    this.canvas.removeEventListener('lostpointercapture', this._onPointerUp);
+    this.canvas.removeEventListener('pointercancel', this._onPointerCancel);
+    this.canvas.removeEventListener('lostpointercapture', this._onPointerCancel);
   }
 }

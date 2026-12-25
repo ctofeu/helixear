@@ -6,6 +6,7 @@ import {
   resolveDivisionById,
   savePersistedState,
 } from './storage/persistence.js';
+import { SHARE_HASH_PREFIX, decodeSharePayload } from './storage/share-codec.js';
 import { SynthEngine } from './audio/engine.js';
 import { SpiralCanvas } from './ui/spiral-canvas.js';
 import { PitchScope } from './ui/pitch-scope.js';
@@ -13,6 +14,8 @@ import { DspPanel } from './ui/dsp-panel.js';
 import { LayoutManager } from './ui/layout-manager.js';
 import { TrainingPanel } from './ui/training-panel.js';
 import { DataModal } from './ui/data-modal.js';
+import { ShareModal } from './ui/share-modal.js';
+import { HelixFullscreenController } from './ui/fullscreen-controller.js';
 import { TrainingSession } from './training/session.js';
 import { SyncChannel } from './sync/channel.js';
 import { parseWindowRole } from './sync/layout-mode.js';
@@ -76,8 +79,12 @@ function initApp() {
   const btnOpenPopout = document.getElementById('btn-open-popout');
   const popoutHintEl = document.getElementById('popout-hint');
   const btnClosePopout = document.getElementById('btn-close-popout');
+  const btnOpenShareModal = document.getElementById('btn-open-share-modal');
+  const shareModalEl = document.getElementById('share-modal');
   const btnOpenDataModal = document.getElementById('btn-open-data-modal');
   const dataModalEl = document.getElementById('data-modal');
+  const spiralStageEl = document.getElementById('spiral-stage');
+  const btnExitFullscreen = document.getElementById('btn-exit-fullscreen');
 
   const scopeCanvasEl = document.getElementById('pitch-scope-canvas');
   const scopeReadout = document.getElementById('scope-readout');
@@ -125,6 +132,7 @@ function initApp() {
   let dspPanel = null;
   let trainingPanel = null;
   let dataModal = null;
+  let shareModal = null;
 
   function schedulePersist(immediate = false) {
     if (windowRole.isPopout) {
@@ -604,6 +612,54 @@ function initApp() {
     dataModal?.open();
   });
 
+  if (shareModalEl) {
+    shareModal = new ShareModal(shareModalEl, {
+      getState: () => state,
+      onImportState: (sharedState) => {
+        applyFullState(sharedState, { broadcast: true, immediatePersist: true });
+      },
+    });
+  }
+
+  btnOpenShareModal?.addEventListener('click', () => {
+    shareModal?.open();
+  });
+
+  const fullscreenCtrl = new HelixFullscreenController({
+    targetEl: spiralStageEl,
+    exitBtnEl: btnExitFullscreen,
+    onChange: () => {
+      requestAnimationFrame(() => spiral?.forceResize());
+    },
+  });
+
+  function tryImportFromHash() {
+    const hash = window.location.hash;
+    if (!hash || !hash.startsWith(SHARE_HASH_PREFIX)) {
+      return;
+    }
+    try {
+      const decoded = decodeSharePayload(hash, { currentResults: state.results });
+      applyFullState(decoded.state, { broadcast: true, immediatePersist: true });
+      if (spiralHud) {
+        spiralHud.textContent = `Geteilte Konfiguration geladen (${decoded.summary}).`;
+      }
+    } catch (err) {
+      if (spiralHud) {
+        spiralHud.textContent = `Share-Link konnte nicht geladen werden: ${err?.message ?? 'Ungültiger Code'}`;
+      }
+    } finally {
+      try {
+        window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
+      } catch {
+        // Ignorieren falls replaceState blockiert ist
+      }
+    }
+  }
+
+  window.addEventListener('hashchange', tryImportFromHash);
+  tryImportFromHash();
+
   if (state.training.mode !== 'free') {
     session.start(state.training.mode, getActiveDivision(state));
   }
@@ -795,6 +851,11 @@ function initApp() {
       onVoiceStart: handleVoiceStart,
       onVoiceMove: handleVoiceMove,
       onVoiceEnd: handleVoiceEnd,
+      onDoubleTap: () => {
+        if (!fullscreenCtrl.isActive) {
+          fullscreenCtrl.enter();
+        }
+      },
     })
     : null;
 
