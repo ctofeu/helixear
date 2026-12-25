@@ -1,6 +1,7 @@
 import { OVERTONE_DIVISION_ID, PRESET_DIVISIONS, formatCentsAsNote } from '../core/tuning.js';
 import { CHORD_CATALOG_12, INTERVAL_CATALOG_12, buildScalePool } from '../training/generators.js';
 import { computeTrainingBreakdown } from '../training/analytics.js';
+import { TRAINING_PRESETS } from '../training/presets.js';
 
 const MODE_LABELS = {
   free: 'Free Play',
@@ -25,6 +26,8 @@ export class TrainingPanel {
     onResetAnchor,
     onResetStats,
     onOpenSettingsTab,
+    onApplyTrainingPreset,
+    onPracticeWeakness,
   }) {
     this.root = root;
     this.state = state;
@@ -37,9 +40,12 @@ export class TrainingPanel {
     this.onResetAnchor = onResetAnchor;
     this.onResetStats = onResetStats;
     this.onOpenSettingsTab = onOpenSettingsTab;
+    this.onApplyTrainingPreset = onApplyTrainingPreset;
+    this.onPracticeWeakness = onPracticeWeakness;
 
     this.els = {
       mode: root.querySelector('#ctrl-training-mode'),
+      preset: root.querySelector('#ctrl-training-preset'),
       bar: root.querySelector('#training-bar'),
       btnReplay: root.querySelector('#btn-training-replay'),
       btnReplayBase: root.querySelector('#btn-training-replay-base'),
@@ -87,11 +93,30 @@ export class TrainingPanel {
       analytics: root.querySelector('#training-analytics'),
     };
 
+    this._populatePresets();
     this._renderIntervalChips();
     this._renderChordChips();
     this._bindEvents();
     this.syncFromState(state);
     this.renderAnalytics(state.results);
+  }
+
+  _populatePresets() {
+    const selectEl = this.els.preset;
+    if (!selectEl) {
+      return;
+    }
+    selectEl.replaceChildren();
+    const placeholder = document.createElement('option');
+    placeholder.value = '';
+    placeholder.textContent = 'Übungs-Preset…';
+    selectEl.appendChild(placeholder);
+    for (const preset of TRAINING_PRESETS) {
+      const opt = document.createElement('option');
+      opt.value = preset.id;
+      opt.textContent = preset.name;
+      selectEl.appendChild(opt);
+    }
   }
 
   _renderIntervalChips() {
@@ -198,6 +223,15 @@ export class TrainingPanel {
       this.state.training.mode = this.els.mode.value;
       this.syncFromState(this.state);
       this.onModeChange?.(this.state.training.mode);
+    });
+
+    this.els.preset?.addEventListener('change', () => {
+      const presetId = this.els.preset.value;
+      if (!presetId) {
+        return;
+      }
+      this.onApplyTrainingPreset?.(presetId);
+      this.els.preset.value = '';
     });
 
     this.els.btnReplay?.addEventListener('click', () => this.onReplay?.());
@@ -575,26 +609,54 @@ export class TrainingPanel {
     container.append(modeTitle, modeList);
 
     if (breakdown.byItem.length > 0) {
+      const itemHeader = document.createElement('div');
+      itemHeader.className = 'side-pane-header-row';
       const itemTitle = document.createElement('h4');
       itemTitle.className = 'analytics-section-title';
       itemTitle.textContent = 'Größte Abweichungen / Schwächen';
+      itemHeader.appendChild(itemTitle);
+
+      if (typeof this.onPracticeWeakness === 'function') {
+        const drillBtn = document.createElement('button');
+        drillBtn.type = 'button';
+        drillBtn.className = 'btn btn-primary btn-compact';
+        drillBtn.textContent = 'Top-3 Schwächen üben';
+        drillBtn.addEventListener('click', () => {
+          this.onPracticeWeakness(breakdown.byItem.slice(0, 3));
+        });
+        itemHeader.appendChild(drillBtn);
+      }
+
       const itemList = document.createElement('ul');
       itemList.className = 'analytics-list';
 
       for (const row of breakdown.byItem.slice(0, 8)) {
         const li = document.createElement('li');
         li.className = 'analytics-row';
+        const left = document.createElement('div');
         const name = document.createElement('strong');
         name.textContent = row.key;
         const meta = document.createElement('span');
         meta.className = row.avgScore >= 0.35 ? 'tone-hit' : (row.avgScore < 0 ? 'tone-miss' : 'analytics-meta');
         const errText = row.avgAbsErrorCents !== null ? ` · Δ ${row.avgAbsErrorCents.toFixed(1)}¢` : '';
-        meta.textContent = `${row.hits}/${row.count} · Ø ${row.avgScore.toFixed(2)}${errText}`;
-        li.append(name, meta);
+        meta.textContent = ` ${row.hits}/${row.count} · Ø ${row.avgScore.toFixed(2)}${errText}`;
+        left.append(name, meta);
+        li.appendChild(left);
+
+        if (typeof this.onPracticeWeakness === 'function') {
+          const practiceBtn = document.createElement('button');
+          practiceBtn.type = 'button';
+          practiceBtn.className = 'btn btn-compact';
+          practiceBtn.textContent = 'Üben';
+          practiceBtn.addEventListener('click', () => {
+            this.onPracticeWeakness([row]);
+          });
+          li.appendChild(practiceBtn);
+        }
         itemList.appendChild(li);
       }
 
-      container.append(itemTitle, itemList);
+      container.append(itemHeader, itemList);
     }
   }
 }

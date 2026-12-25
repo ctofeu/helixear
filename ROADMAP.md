@@ -41,6 +41,19 @@
   - Touch-, Tastatur- und Kontrast-/Barrierefreiheitsprüfung
   - Finale Prüfung für GitHub Pages (`https://ctofeu.github.io/helixear/`)
 
+## Ausbaustufen V1.1 / V1.2 & V2
+
+- [x] **V1.1 — Multi-Tab-Seitenpanel, Sound-Presets, Akkord-Filter, Auswertung & PWA**
+  - Rechts umschaltbare Tabs (`Sound / DSP`, `Gehörtraining`, `Teilungen`) in Split-View
+  - 6 Sound-Presets, Akkord-Filter & Umkehrungen, Auto-Weiter, Schwächen-Auswertung
+  - `manifest.webmanifest` & Service Worker (`public/sw.js`)
+- [x] **V1.2 — Schwächen-Training & Übungs-Presets**
+  - Direktes Üben schwächster Intervalle/Akkorde aus der Auswertung
+  - 5 vordefinierte Trainings-Presets (`public/src/training/presets.js`)
+- [ ] **V2.1 — Scala (`.scl`) & `.kbm` Tuning-Import**
+- [ ] **V2.2 — Web MIDI In/Out (inkl. 14-Bit Pitch-Bend)**
+- [ ] **V2.3 — MIT-lizenzierte Open-Source-Samples & eigener Sample-Upload**
+
 ## Festgelegte V1-Defaults (offene Punkte aus `SPECS.md` Abschnitt 8)
 
 1. **Verhalten nach `maxRetriesPerStep` (`retryExhaustedBehavior`):**

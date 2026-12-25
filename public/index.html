@@ -458,7 +458,12 @@
         <div class="panel-body side-pane training-settings-body" id="side-pane-training" data-side-pane="training" role="tabpanel" hidden>
           <div class="side-pane-header-row">
             <span class="modal-hint" id="training-tab-mode-label">Aktiver Modus: Free Play</span>
-            <button type="button" class="btn btn-compact" id="btn-training-stats-reset">Statistik reset</button>
+            <div class="control-row">
+              <select id="ctrl-training-preset" aria-label="Übungs-Preset laden">
+                <option value="">Übungs-Preset…</option>
+              </select>
+              <button type="button" class="btn btn-compact" id="btn-training-stats-reset">Statistik reset</button>
+            </div>
           </div>
 
           <fieldset class="dsp-group">

@@ -28,6 +28,8 @@ import { DataModal } from './ui/data-modal.js';
 import { ShareModal } from './ui/share-modal.js';
 import { HelixFullscreenController } from './ui/fullscreen-controller.js';
 import { TrainingSession } from './training/session.js';
+import { applyTrainingPreset } from './training/presets.js';
+import { buildWeaknessTrainingPatch } from './training/analytics.js';
 import { SyncChannel } from './sync/channel.js';
 import { parseWindowRole } from './sync/layout-mode.js';
 import { PointerController } from './input/pointer-controller.js';
@@ -881,6 +883,48 @@ function initApp() {
       },
       onOpenSettingsTab: () => {
         layoutManager.setSideTab('training', { emit: true, revealSide: true });
+      },
+      onApplyTrainingPreset: (presetId) => {
+        const { applied, preset } = applyTrainingPreset(state, presetId);
+        if (!applied) {
+          return;
+        }
+        clearChordCommitTimer();
+        clearSequenceNextTimer();
+        clearAutoAdvanceTimer();
+        heldTrainingVoices.clear();
+        state = migrateState(state);
+        dspPanel?.syncFromState(state);
+        trainingPanel?.syncFromState(state);
+        tuningPanel?.syncFromState(state);
+        syncSessionHelixContext();
+        session.updateConfig(state.training);
+        session.start(state.training.mode, getActiveDivision(state));
+        lastFeedback = { text: `Preset "${preset.name}" geladen.`, tone: 'info' };
+        applyTrainingVisuals();
+        syncAll({ broadcast: true, persist: true, immediatePersist: true });
+        if (state.training.mode !== 'free') {
+          playCurrentPrompt();
+        }
+      },
+      onPracticeWeakness: (items) => {
+        const patch = buildWeaknessTrainingPatch(items, state.training.mode !== 'free' ? state.training.mode : 'interval');
+        const { label, ...trainingPatch } = patch;
+        Object.assign(state.training, trainingPatch);
+        clearChordCommitTimer();
+        clearSequenceNextTimer();
+        clearAutoAdvanceTimer();
+        heldTrainingVoices.clear();
+        trainingPanel?.syncFromState(state);
+        syncSessionHelixContext();
+        session.updateConfig(state.training);
+        session.start(state.training.mode, getActiveDivision(state));
+        lastFeedback = { text: label, tone: 'info' };
+        applyTrainingVisuals();
+        syncAll({ broadcast: true, persist: true, immediatePersist: true });
+        if (state.training.mode !== 'free') {
+          playCurrentPrompt();
+        }
       },
     });
   }
