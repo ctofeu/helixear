@@ -5,7 +5,7 @@ import {
   resolveLooseSnap,
   resolveOvertoneBend,
 } from '../core/tuning.js';
-import { computeDraggedCents, computeLaneRadialNorm, pointToSpiralHit } from '../ui/spiral-geometry.js';
+import { computeLaneRadialNorm, pointToSpiralHit, resolvePointerSpiralCents } from '../ui/spiral-geometry.js';
 import { DoubleTapDetector } from './double-tap.js';
 
 function clamp(value, min, max) {
@@ -40,19 +40,43 @@ export class PointerController {
     this._onPointerMove = (event) => this.handlePointerMove(event);
     this._onPointerUp = (event) => this.handlePointerEnd(event);
     this._onPointerCancel = (event) => this.handlePointerCancel(event);
+    this._onContextMenu = (event) => event.preventDefault();
+    this._onWindowPointerUp = (event) => {
+      if (this.activePointers.has(event.pointerId)) {
+        this.handlePointerEnd(event);
+      }
+    };
+    this._onWindowPointerCancel = (event) => {
+      if (this.activePointers.has(event.pointerId)) {
+        this.handlePointerCancel(event);
+      }
+    };
 
     this.canvas.addEventListener('pointerdown', this._onPointerDown);
     this.canvas.addEventListener('pointermove', this._onPointerMove);
     this.canvas.addEventListener('pointerup', this._onPointerUp);
     this.canvas.addEventListener('pointercancel', this._onPointerCancel);
     this.canvas.addEventListener('lostpointercapture', this._onPointerCancel);
+    this.canvas.addEventListener('contextmenu', this._onContextMenu);
+    if (typeof window !== 'undefined') {
+      window.addEventListener('pointerup', this._onWindowPointerUp);
+      window.addEventListener('pointercancel', this._onWindowPointerCancel);
+    }
   }
 
-  _localCoords(event) {
+  _localCoords(event, layout = null) {
     const rect = this.canvas.getBoundingClientRect();
+    const rawX = event.clientX - rect.left;
+    const rawY = event.clientY - rect.top;
+    if (layout && rect.width > 0 && rect.height > 0) {
+      return {
+        x: (rawX / rect.width) * layout.width,
+        y: (rawY / rect.height) * layout.height,
+      };
+    }
     return {
-      x: event.clientX - rect.left,
-      y: event.clientY - rect.top,
+      x: rawX,
+      y: rawY,
     };
   }
 
@@ -64,8 +88,8 @@ export class PointerController {
       // Capture in manchen Browsern/Synthetik-Events nicht verfügbar
     }
 
-    const { x, y } = this._localCoords(event);
     const layout = this.getLayout();
+    const { x, y } = this._localCoords(event, layout);
     const hit = pointToSpiralHit(x, y, layout);
     const input = this.getInputConfig();
     const overtoneNodes = this.getOvertoneNodes ? this.getOvertoneNodes() : null;
@@ -97,7 +121,10 @@ export class PointerController {
       dualCents: null,
       prevRawAngle: hit.rawAngle,
       prevRawCents: hit.rawCents,
-      anchorFingerCents: hit.rawCents,
+      initialSnapOffset: snapResult.snapped ? (snapResult.outputCents - hit.rawCents) : 0,
+      looseCatchupDir: 0,
+      overtoneCatchupDir: 0,
+      overtoneCatchupTriggerCents: hit.rawCents,
       anchorCents: snapResult.outputCents,
       initialSnapped: snapResult.snapped,
       initialNearest: snapResult.nearest,
@@ -136,16 +163,18 @@ export class PointerController {
     }
     event.preventDefault();
 
-    const { x, y } = this._localCoords(event);
+    const layout = this.getLayout();
+    const { x, y } = this._localCoords(event, layout);
     if (this.onDoubleTap) {
       this.doubleTap.onPointerMove({ pointerId: event.pointerId, x, y });
     }
 
-    const layout = this.getLayout();
     const hit = pointToSpiralHit(x, y, layout);
-    const draggedRawCents = computeDraggedCents({
+    const draggedRawCents = resolvePointerSpiralCents({
+      x,
+      y,
+      hit,
       prevRawAngle: entry.prevRawAngle,
-      nextRawAngle: hit.rawAngle,
       prevRawCents: entry.prevRawCents,
       layout,
     });
@@ -159,27 +188,103 @@ export class PointerController {
     let anchorCents = null;
 
     if (Array.isArray(overtoneNodes) && overtoneNodes.length > 0) {
-      snapResult = resolveOvertoneBend({
-        rawCents: draggedRawCents,
-        anchorIndex: entry.overtoneAnchorIndex,
-        overtoneNodes,
-        bendRatioUp: input.overtoneBendRatioUp,
-        bendRatioDown: input.overtoneBendRatioDown,
-        snapEnabled: input.snapEnabled,
-      });
-      entry.overtoneAnchorIndex = snapResult.anchorIndex;
-      anchorCents = snapResult.anchorCents ?? null;
+      if (entry.overtoneCatchupDir !== 0 && input.snapEnabled && entry.overtoneAnchorIndex !== null) {
+        const anchorNode = overtoneNodes[entry.overtoneAnchorIndex];
+        if (anchorNode) {
+          const reached = entry.overtoneCatchupDir > 0
+            ? draggedRawCents >= anchorNode.absCents
+            : draggedRawCents <= anchorNode.absCents;
+          const reversed = entry.overtoneCatchupDir > 0
+            ? draggedRawCents < entry.overtoneCatchupTriggerCents - 15
+            : draggedRawCents > entry.overtoneCatchupTriggerCents + 15;
+          if (reached || reversed) {
+            entry.overtoneCatchupDir = 0;
+          } else {
+            snapResult = {
+              snapped: true,
+              snappedToNewAnchor: false,
+              dualCents: null,
+              outputCents: anchorNode.absCents,
+              rawCents: draggedRawCents,
+              anchorIndex: entry.overtoneAnchorIndex,
+              anchorCents: anchorNode.absCents,
+              nearest: {
+                nodeCents: anchorNode.absCents,
+                octave: anchorNode.octave,
+                stepIndex: anchorNode.stepIndex,
+                partial: anchorNode.partial,
+                index: entry.overtoneAnchorIndex,
+                label: `#${anchorNode.partial}`,
+                deltaCents: draggedRawCents - anchorNode.absCents,
+              },
+            };
+            anchorCents = anchorNode.absCents;
+          }
+        } else {
+          entry.overtoneCatchupDir = 0;
+        }
+      }
+
+      if (!snapResult) {
+        snapResult = resolveOvertoneBend({
+          rawCents: draggedRawCents,
+          anchorIndex: entry.overtoneAnchorIndex,
+          overtoneNodes,
+          bendRatioUp: input.overtoneBendRatioUp,
+          bendRatioDown: input.overtoneBendRatioDown,
+          snapEnabled: input.snapEnabled,
+        });
+        entry.overtoneAnchorIndex = snapResult.anchorIndex;
+        anchorCents = snapResult.anchorCents ?? null;
+        if (snapResult.snappedToNewAnchor) {
+          entry.overtoneCatchupDir = snapResult.anchorCents > draggedRawCents
+            ? 1
+            : (snapResult.anchorCents < draggedRawCents ? -1 : 0);
+          entry.overtoneCatchupTriggerCents = draggedRawCents;
+        }
+      }
     } else if (input.snapEnabled && input.looseSnap && entry.initialSnapped) {
-      // Legeres Snap: bis zum Fangradius des nächsten Tons benden und dort einschnappen
-      const deltaCents = draggedRawCents - entry.anchorFingerCents;
-      const bentCents = clamp(entry.anchorCents + deltaCents, layout.minCents, layout.maxCents);
-      snapResult = resolveLooseSnap({
-        bentCents,
-        anchorCents: entry.anchorCents,
-        division: this.getDivision(),
-        snapRadiusCents: input.snapRadiusCents,
-      });
-      anchorCents = snapResult.anchorCents;
+      // Legeres Snap: bis zum Fangradius des nächsten Tons benden und ohne Offset-Aufbau einschnappen
+      if (entry.looseCatchupDir !== 0) {
+        const reached = entry.looseCatchupDir > 0
+          ? draggedRawCents >= entry.anchorCents
+          : draggedRawCents <= entry.anchorCents;
+        const retreated = Math.abs(draggedRawCents - entry.anchorCents) > Math.max(1, Number(input.snapRadiusCents) || 0);
+        if (reached || retreated) {
+          entry.looseCatchupDir = 0;
+        }
+      }
+
+      if (entry.looseCatchupDir !== 0) {
+        snapResult = {
+          snapped: true,
+          snappedToNewAnchor: false,
+          dualCents: null,
+          outputCents: entry.anchorCents,
+          rawCents: draggedRawCents,
+          anchorCents: entry.anchorCents,
+          nearest: {
+            ...entry.initialNearest,
+            deltaCents: draggedRawCents - entry.anchorCents,
+          },
+        };
+        anchorCents = entry.anchorCents;
+      } else {
+        const bentCents = clamp(draggedRawCents + entry.initialSnapOffset, layout.minCents, layout.maxCents);
+        snapResult = resolveLooseSnap({
+          bentCents,
+          anchorCents: entry.anchorCents,
+          division: this.getDivision(),
+          snapRadiusCents: input.snapRadiusCents,
+        });
+        anchorCents = snapResult.anchorCents;
+        if (snapResult.snappedToNewAnchor) {
+          entry.initialSnapOffset = 0;
+          entry.looseCatchupDir = snapResult.anchorCents > draggedRawCents
+            ? 1
+            : (snapResult.anchorCents < draggedRawCents ? -1 : 0);
+        }
+      }
     } else {
       snapResult = applySnap(draggedRawCents, this.getDivision(), {
         enabled: input.snapEnabled,
@@ -199,7 +304,6 @@ export class PointerController {
       entry.voiceSeq += 1;
       entry.voiceId = `ptr-${event.pointerId}-${entry.voiceSeq}`;
       entry.anchorCents = snapResult.anchorCents;
-      entry.anchorFingerCents = draggedRawCents;
       entry.initialNearest = snapResult.nearest;
 
       this.onVoiceStart?.({
@@ -272,7 +376,7 @@ export class PointerController {
     if (!entry) {
       return;
     }
-    const { x, y } = this._localCoords(event);
+    const { x, y } = this._localCoords(event, this.getLayout());
     this.activePointers.delete(event.pointerId);
     this.onVoiceEnd?.({
       voiceId: entry.voiceId,
@@ -332,5 +436,10 @@ export class PointerController {
     this.canvas.removeEventListener('pointerup', this._onPointerUp);
     this.canvas.removeEventListener('pointercancel', this._onPointerCancel);
     this.canvas.removeEventListener('lostpointercapture', this._onPointerCancel);
+    this.canvas.removeEventListener('contextmenu', this._onContextMenu);
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('pointerup', this._onWindowPointerUp);
+      window.removeEventListener('pointercancel', this._onWindowPointerCancel);
+    }
   }
 }

@@ -106,11 +106,22 @@ export function pointToSpiralHit(x, y, layout) {
   const angleFromStart = TWO_PI - rawAngleFromStart < 1e-9 ? 0 : rawAngleFromStart;
   const fractionalTurn = angleFromStart / TWO_PI;
 
-  const continuousTurn = (dist - layout.minRadius) / layout.turnSpacing + layout.minTurnOffset - fractionalTurn;
-  const minTurnIdx = Math.floor(layout.minTurnOffset) - 1;
-  const maxTurnIdx = Math.ceil(layout.maxTurnOffset);
-  const turnIndex = clamp(Math.round(continuousTurn), minTurnIdx, maxTurnIdx);
-  const exactAbsTurn = clamp(turnIndex + fractionalTurn, layout.minTurnOffset, layout.maxTurnOffset);
+  const minValidK = Math.ceil(layout.minTurnOffset - fractionalTurn - 1e-9);
+  const maxValidK = Math.floor(layout.maxTurnOffset - fractionalTurn + 1e-9);
+
+  let turnIndex;
+  let exactAbsTurn;
+  if (minValidK <= maxValidK) {
+    const continuousTurn = (dist - layout.minRadius) / layout.turnSpacing + layout.minTurnOffset - fractionalTurn;
+    turnIndex = clamp(Math.round(continuousTurn), minValidK, maxValidK);
+    exactAbsTurn = clamp(turnIndex + fractionalTurn, layout.minTurnOffset, layout.maxTurnOffset);
+  } else {
+    const minPt = centsToSpiralPoint(layout.minCents, layout);
+    const maxPt = centsToSpiralPoint(layout.maxCents, layout);
+    const useMin = Math.hypot(x - minPt.x, y - minPt.y) <= Math.hypot(x - maxPt.x, y - maxPt.y);
+    exactAbsTurn = useMin ? layout.minTurnOffset : layout.maxTurnOffset;
+    turnIndex = Math.floor(exactAbsTurn);
+  }
   const rawCents = (exactAbsTurn / layout.turnsPerOctave) * CENTS_PER_OCTAVE;
 
   // Windungs-relatives Radial-Ziel: Grenzen sind die Mittellinien bis zur nächsten Helix-Linie (±0.5 * turnSpacing)
@@ -131,6 +142,27 @@ export function computeDraggedCents({ prevRawAngle, nextRawAngle, prevRawCents, 
   const deltaTurns = deltaAngle / TWO_PI;
   const deltaCents = (deltaTurns / layout.turnsPerOctave) * CENTS_PER_OCTAVE;
   return clamp(prevRawCents + deltaCents, layout.minCents, layout.maxCents);
+}
+
+export function resolvePointerSpiralCents({ x, y, hit = null, prevRawAngle, prevRawCents, layout }) {
+  const directHit = hit ?? pointToSpiralHit(x, y, layout);
+  const angleTrackedCents = computeDraggedCents({
+    prevRawAngle,
+    nextRawAngle: directHit.rawAngle,
+    prevRawCents,
+    layout,
+  });
+  const halfTurnCents = (CENTS_PER_OCTAVE / layout.turnsPerOctave) * 0.5;
+  if (Math.abs(angleTrackedCents - directHit.rawCents) < halfTurnCents) {
+    return directHit.rawCents;
+  }
+
+  const anglePt = centsToSpiralPoint(angleTrackedCents, layout);
+  const directPt = centsToSpiralPoint(directHit.rawCents, layout);
+  const distToAngle = Math.hypot(x - anglePt.x, y - anglePt.y);
+  const distToDirect = Math.hypot(x - directPt.x, y - directPt.y);
+  const hysteresis = Math.min(18, layout.turnSpacing * 0.14);
+  return distToAngle <= distToDirect + hysteresis ? angleTrackedCents : directHit.rawCents;
 }
 
 export function buildSpiralNodes(division, layout, overtoneConfig = null) {

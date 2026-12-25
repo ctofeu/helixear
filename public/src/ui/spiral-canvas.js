@@ -37,13 +37,17 @@ export class SpiralCanvas {
     this._rafId = null;
     this._resizeObserver = null;
 
+    this._boundViewportResize = () => this._handleResize();
     this._handleResize();
     if (typeof ResizeObserver === 'function') {
-      this._resizeObserver = new ResizeObserver(() => this._handleResize());
+      this._resizeObserver = new ResizeObserver(this._boundViewportResize);
       this._resizeObserver.observe(this.canvas.parentElement ?? this.canvas);
     } else {
-      window.addEventListener('resize', this._boundResize = () => this._handleResize());
+      window.addEventListener('resize', this._boundViewportResize);
     }
+    document.addEventListener('fullscreenchange', this._boundViewportResize);
+    window.addEventListener('orientationchange', this._boundViewportResize);
+    window.visualViewport?.addEventListener('resize', this._boundViewportResize);
   }
 
   _buildLayout(width, height) {
@@ -58,8 +62,8 @@ export class SpiralCanvas {
 
   _handleResize() {
     const parent = this.canvas.parentElement ?? this.canvas;
-    const width = Math.max(220, Math.round(parent.clientWidth || 420));
-    const height = Math.max(260, Math.round(parent.clientHeight || 420));
+    const width = Math.max(120, Math.round(this.canvas.clientWidth || parent.clientWidth || 420));
+    const height = Math.max(120, Math.round(this.canvas.clientHeight || parent.clientHeight || 420));
     const dpr = Math.min(2, window.devicePixelRatio || 1);
 
     const targetW = Math.round(width * dpr);
@@ -531,9 +535,12 @@ export class SpiralCanvas {
       this._resizeObserver.disconnect();
       this._resizeObserver = null;
     }
-    if (this._boundResize) {
-      window.removeEventListener('resize', this._boundResize);
-      this._boundResize = null;
+    if (this._boundViewportResize) {
+      window.removeEventListener('resize', this._boundViewportResize);
+      window.removeEventListener('orientationchange', this._boundViewportResize);
+      window.visualViewport?.removeEventListener('resize', this._boundViewportResize);
+      document.removeEventListener('fullscreenchange', this._boundViewportResize);
+      this._boundViewportResize = null;
     }
   }
 }

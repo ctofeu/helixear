@@ -368,6 +368,8 @@ body {
   background:
     radial-gradient(circle at center, rgba(78, 205, 196, 0.06) 0%, rgba(12, 16, 23, 0.92) 72%);
   overflow: hidden;
+  touch-action: none;
+  -webkit-touch-callout: none;
 }
 
 #spiral-canvas {
@@ -380,6 +382,7 @@ body {
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 
 .spiral-hud {
@@ -387,6 +390,7 @@ body {
   flex-wrap: wrap;
   align-items: center;
   gap: 0.45rem 0.95rem;
+  min-height: 2.35rem;
   padding: 0.55rem 0.8rem;
   border: 1px solid var(--border);
   border-radius: 8px;
