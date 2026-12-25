@@ -110,16 +110,18 @@ test('Impressum ist gezielt per noindex/data-nosnippet geschützt (ohne robots.t
   assert.match(indexHtml, /href="\.\/legal\/datenschutz\.html">/);
   assert.match(indexHtml, /href="\.\/legal\/impressum\.html"\s+rel="nofollow"/);
 
-  // Keine echten/ungeplanten E-Mail-Adressen unter public/ (außer explizitem Platzhalter)
+  // Keine ungeplanten E-Mail-Adressen unter public/ (code@ctof.eu nur im geschützten Impressum erlaubt)
   const textFiles = await collectFiles(publicDir, ['.html', '.css', '.js', '.txt', '.svg']);
   const emailRe = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi;
   const leaks = [];
   for (const file of textFiles) {
     const content = await readFile(file, 'utf8');
+    const relPath = path.relative(publicDir, file).replaceAll('\\', '/');
     const matches = content.match(emailRe) ?? [];
     for (const found of matches) {
-      if (found.toLowerCase() !== 'kontakt@example.com') {
-        leaks.push(`${path.relative(publicDir, file)}: ${found}`);
+      const allowedInImpressum = relPath === 'legal/impressum.html' && found.toLowerCase() === 'code@ctof.eu';
+      if (!allowedInImpressum) {
+        leaks.push(`${relPath}: ${found}`);
       }
     }
   }
