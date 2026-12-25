@@ -1,5 +1,5 @@
 import { applySnap } from '../core/tuning.js';
-import { computeDraggedCents, pointToSpiralHit } from './spiral-geometry.js';
+import { computeDraggedCents, pointToSpiralHit } from '../ui/spiral-geometry.js';
 
 export class PointerController {
   constructor(canvas, {
