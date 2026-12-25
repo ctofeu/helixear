@@ -256,6 +256,141 @@ export function computeOvertoneBendBounds(index, overtoneNodes, { bendRatioUp = 
   };
 }
 
+export function resolveLooseSnap({
+  bentCents,
+  anchorCents,
+  division = PRESET_DIVISIONS['12-tet'],
+  snapRadiusCents = 35,
+}) {
+  const nearestAnchor = findNearestNode(anchorCents, division);
+  const r = Math.max(0, Number(snapRadiusCents) || 0);
+  const deltaFromAnchor = bentCents - anchorCents;
+
+  if (Math.abs(deltaFromAnchor) < 1e-9) {
+    return {
+      snapped: true,
+      snappedToNewAnchor: false,
+      outputCents: anchorCents,
+      rawCents: bentCents,
+      anchorCents,
+      nearest: { ...nearestAnchor, deltaCents: 0 },
+      dualCents: null,
+    };
+  }
+
+  if (r === 0) {
+    return {
+      snapped: false,
+      snappedToNewAnchor: false,
+      outputCents: bentCents,
+      rawCents: bentCents,
+      anchorCents,
+      nearest: { ...nearestAnchor, deltaCents: deltaFromAnchor },
+      dualCents: null,
+    };
+  }
+
+  const dir = deltaFromAnchor > 0 ? 1 : -1;
+  const centsList = division.cents;
+  let nextStep = nearestAnchor.stepIndex + dir;
+  let nextOctave = nearestAnchor.octave;
+  if (nextStep >= centsList.length) {
+    nextStep = 0;
+    nextOctave += 1;
+  } else if (nextStep < 0) {
+    nextStep = centsList.length - 1;
+    nextOctave -= 1;
+  }
+
+  const neighborCents = nextOctave * CENTS_PER_OCTAVE + centsList[nextStep];
+  const neighborNode = {
+    nodeCents: neighborCents,
+    octave: nextOctave,
+    stepIndex: nextStep,
+    label: division.labels?.[nextStep] ?? `${nextStep}`,
+    deltaCents: bentCents - neighborCents,
+  };
+
+  const gap = Math.abs(neighborCents - anchorCents);
+  const distFromAnchor = Math.abs(deltaFromAnchor);
+  const distToNeighbor = Math.abs(neighborCents - bentCents);
+  const passedNeighbor = dir * (bentCents - neighborCents) > 0;
+
+  // Schneller Sprung über den nächsten Knoten hinaus -> auf nächstgelegenen Knoten einschnappen
+  if (passedNeighbor && distFromAnchor > r) {
+    const target = distToNeighbor <= r ? neighborNode : findNearestNode(bentCents, division);
+    return {
+      snapped: true,
+      snappedToNewAnchor: target.nodeCents !== anchorCents,
+      outputCents: target.nodeCents,
+      rawCents: bentCents,
+      anchorCents: target.nodeCents,
+      nearest: target,
+      dualCents: null,
+    };
+  }
+
+  const overlaps = r * 2 > gap;
+
+  if (!overlaps) {
+    if (distToNeighbor <= r) {
+      return {
+        snapped: true,
+        snappedToNewAnchor: true,
+        outputCents: neighborCents,
+        rawCents: bentCents,
+        anchorCents: neighborCents,
+        nearest: neighborNode,
+        dualCents: null,
+      };
+    }
+    return {
+      snapped: false,
+      snappedToNewAnchor: false,
+      outputCents: bentCents,
+      rawCents: bentCents,
+      anchorCents,
+      nearest: { ...nearestAnchor, deltaCents: deltaFromAnchor },
+      dualCents: null,
+    };
+  }
+
+  // Überlappende Snap-Radien (r * 2 > gap)
+  if (distToNeighbor > r) {
+    return {
+      snapped: false,
+      snappedToNewAnchor: false,
+      outputCents: bentCents,
+      rawCents: bentCents,
+      anchorCents,
+      nearest: { ...nearestAnchor, deltaCents: deltaFromAnchor },
+      dualCents: null,
+    };
+  }
+
+  if (distFromAnchor <= r) {
+    return {
+      snapped: false,
+      snappedToNewAnchor: false,
+      outputCents: bentCents,
+      rawCents: bentCents,
+      anchorCents,
+      nearest: { ...nearestAnchor, deltaCents: deltaFromAnchor },
+      dualCents: neighborCents,
+    };
+  }
+
+  return {
+    snapped: true,
+    snappedToNewAnchor: true,
+    outputCents: neighborCents,
+    rawCents: bentCents,
+    anchorCents: neighborCents,
+    nearest: neighborNode,
+    dualCents: null,
+  };
+}
+
 export function resolveOvertoneBend({
   rawCents,
   anchorIndex = null,
@@ -267,6 +402,8 @@ export function resolveOvertoneBend({
   if (!Array.isArray(overtoneNodes) || overtoneNodes.length === 0) {
     return {
       snapped: false,
+      snappedToNewAnchor: false,
+      dualCents: null,
       outputCents: rawCents,
       rawCents,
       nearest: findNearestNode(rawCents, PRESET_DIVISIONS['12-tet']),
@@ -279,6 +416,8 @@ export function resolveOvertoneBend({
     const nearest = findNearestOvertoneNode(rawCents, overtoneNodes);
     return {
       snapped: false,
+      snappedToNewAnchor: false,
+      dualCents: null,
       outputCents: rawCents,
       rawCents,
       nearest,
@@ -292,6 +431,8 @@ export function resolveOvertoneBend({
     const nearest = findNearestOvertoneNode(rawCents, overtoneNodes);
     return {
       snapped: true,
+      snappedToNewAnchor: false,
+      dualCents: null,
       outputCents: nearest.nodeCents,
       rawCents,
       nearest,
@@ -307,8 +448,23 @@ export function resolveOvertoneBend({
 
   // Innerhalb der asymmetrischen Bend-Zone -> freies Benden vom Anker-Oberton aus
   if ((delta >= 0 && delta <= bounds.maxBendUp) || (delta < 0 && -delta <= bounds.maxBendDown)) {
+    let dualCents = null;
+    if (delta > 0 && anchorIndex < overtoneNodes.length - 1) {
+      const nextBounds = computeOvertoneBendBounds(anchorIndex + 1, overtoneNodes, { bendRatioUp, bendRatioDown });
+      if (bounds.gapUp - delta <= nextBounds.maxBendDown) {
+        dualCents = overtoneNodes[anchorIndex + 1].absCents;
+      }
+    } else if (delta < 0 && anchorIndex > 0) {
+      const prevBounds = computeOvertoneBendBounds(anchorIndex - 1, overtoneNodes, { bendRatioUp, bendRatioDown });
+      if (bounds.gapDown - (-delta) <= prevBounds.maxBendUp) {
+        dualCents = overtoneNodes[anchorIndex - 1].absCents;
+      }
+    }
+
     return {
       snapped: false,
+      snappedToNewAnchor: false,
+      dualCents,
       outputCents: rawCents,
       rawCents,
       nearest: {
@@ -353,6 +509,8 @@ export function resolveOvertoneBend({
   const nextNode = overtoneNodes[nextIndex];
   return {
     snapped: true,
+    snappedToNewAnchor: nextIndex !== anchorIndex,
+    dualCents: null,
     outputCents: nextNode.absCents,
     rawCents,
     nearest: {

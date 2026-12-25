@@ -917,6 +917,9 @@ function initApp() {
   }
 
   function evaluateTrainingOnVoiceStart(ev) {
+    if (ev.isDual) {
+      return;
+    }
     const prompt = session.getCurrentPrompt();
     if (!prompt.active || prompt.status !== 'active') {
       return;

@@ -239,10 +239,11 @@ export class SpiralCanvas {
       return;
     }
 
+    const allowOverlap = Boolean(this.state?.input?.looseSnap);
     for (let i = 0; i < nodes.length; i += 1) {
       const node = nodes[i];
-      const prevGap = i > 0 ? (node.absCents - nodes[i - 1].absCents) * 0.48 : snapRadiusCents;
-      const nextGap = i < nodes.length - 1 ? (nodes[i + 1].absCents - node.absCents) * 0.48 : snapRadiusCents;
+      const prevGap = (!allowOverlap && i > 0) ? (node.absCents - nodes[i - 1].absCents) * 0.48 : snapRadiusCents;
+      const nextGap = (!allowOverlap && i < nodes.length - 1) ? (nodes[i + 1].absCents - node.absCents) * 0.48 : snapRadiusCents;
       const leftSpan = Math.min(snapRadiusCents, prevGap);
       const rightSpan = Math.min(snapRadiusCents, nextGap);
       const startCents = Math.max(minCents, node.absCents - leftSpan);

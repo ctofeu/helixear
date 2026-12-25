@@ -1,4 +1,10 @@
-import { applySnap, resolveOvertoneBend } from '../core/tuning.js';
+import {
+  applySnap,
+  findNearestNode,
+  findNearestOvertoneNode,
+  resolveLooseSnap,
+  resolveOvertoneBend,
+} from '../core/tuning.js';
 import { computeDraggedCents, computeLaneRadialNorm, pointToSpiralHit } from '../ui/spiral-geometry.js';
 import { DoubleTapDetector } from './double-tap.js';
 
@@ -83,13 +89,16 @@ export class PointerController {
       });
     }
 
-    const voiceId = `ptr-${event.pointerId}`;
+    const voiceId = `ptr-${event.pointerId}-0`;
     this.activePointers.set(event.pointerId, {
+      voiceSeq: 0,
       voiceId,
+      dualVoiceId: `ptr-${event.pointerId}-dual`,
+      dualCents: null,
       prevRawAngle: hit.rawAngle,
       prevRawCents: hit.rawCents,
-      initialRawCents: hit.rawCents,
-      initialOutputCents: snapResult.outputCents,
+      anchorFingerCents: hit.rawCents,
+      anchorCents: snapResult.outputCents,
       initialSnapped: snapResult.snapped,
       initialNearest: snapResult.nearest,
       overtoneAnchorIndex,
@@ -161,19 +170,16 @@ export class PointerController {
       entry.overtoneAnchorIndex = snapResult.anchorIndex;
       anchorCents = snapResult.anchorCents ?? null;
     } else if (input.snapEnabled && input.looseSnap && entry.initialSnapped) {
-      // Legeres Snap: nach initialem Einrasten frei entlang der Helix detunen/benden
-      const deltaCents = draggedRawCents - entry.initialRawCents;
-      const bentCents = clamp(entry.initialOutputCents + deltaCents, layout.minCents, layout.maxCents);
-      snapResult = {
-        snapped: Math.abs(deltaCents) < 0.5,
-        outputCents: bentCents,
-        rawCents: draggedRawCents,
-        nearest: {
-          ...entry.initialNearest,
-          deltaCents: bentCents - entry.initialOutputCents,
-        },
-      };
-      anchorCents = entry.initialOutputCents;
+      // Legeres Snap: bis zum Fangradius des nächsten Tons benden und dort einschnappen
+      const deltaCents = draggedRawCents - entry.anchorFingerCents;
+      const bentCents = clamp(entry.anchorCents + deltaCents, layout.minCents, layout.maxCents);
+      snapResult = resolveLooseSnap({
+        bentCents,
+        anchorCents: entry.anchorCents,
+        division: this.getDivision(),
+        snapRadiusCents: input.snapRadiusCents,
+      });
+      anchorCents = snapResult.anchorCents;
     } else {
       snapResult = applySnap(draggedRawCents, this.getDivision(), {
         enabled: input.snapEnabled,
@@ -184,19 +190,81 @@ export class PointerController {
 
     const radialNorm = computeLaneRadialNorm(hit.dist, draggedRawCents, layout);
 
-    this.onVoiceMove?.({
-      voiceId: entry.voiceId,
-      pointerId: event.pointerId,
-      rawCents: draggedRawCents,
-      outputCents: snapResult.outputCents,
-      anchorCents,
-      snapped: snapResult.snapped,
-      nearest: snapResult.nearest,
-      radialNorm,
-      x,
-      y,
-      source: 'pointer',
-    });
+    if (snapResult.snappedToNewAnchor) {
+      this.onVoiceEnd?.({
+        voiceId: entry.voiceId,
+        pointerId: event.pointerId,
+        source: 'pointer',
+      });
+      entry.voiceSeq += 1;
+      entry.voiceId = `ptr-${event.pointerId}-${entry.voiceSeq}`;
+      entry.anchorCents = snapResult.anchorCents;
+      entry.anchorFingerCents = draggedRawCents;
+      entry.initialNearest = snapResult.nearest;
+
+      this.onVoiceStart?.({
+        voiceId: entry.voiceId,
+        pointerId: event.pointerId,
+        rawCents: draggedRawCents,
+        outputCents: snapResult.outputCents,
+        anchorCents: snapResult.anchorCents,
+        snapped: snapResult.snapped,
+        nearest: snapResult.nearest,
+        radialNorm,
+        x,
+        y,
+        source: 'pointer',
+      });
+    } else {
+      this.onVoiceMove?.({
+        voiceId: entry.voiceId,
+        pointerId: event.pointerId,
+        rawCents: draggedRawCents,
+        outputCents: snapResult.outputCents,
+        anchorCents,
+        snapped: snapResult.snapped,
+        nearest: snapResult.nearest,
+        radialNorm,
+        x,
+        y,
+        source: 'pointer',
+      });
+    }
+
+    const dualCents = Number.isFinite(snapResult.dualCents) ? snapResult.dualCents : null;
+    if (dualCents !== null) {
+      const dualNearest = Array.isArray(overtoneNodes) && overtoneNodes.length > 0
+        ? findNearestOvertoneNode(dualCents, overtoneNodes)
+        : findNearestNode(dualCents, this.getDivision());
+      const dualPayload = {
+        voiceId: entry.dualVoiceId,
+        pointerId: event.pointerId,
+        rawCents: draggedRawCents,
+        outputCents: dualCents,
+        anchorCents: dualCents,
+        snapped: true,
+        nearest: dualNearest,
+        radialNorm,
+        x,
+        y,
+        isDual: true,
+        source: 'pointer',
+      };
+      if (entry.dualCents === null) {
+        this.onVoiceStart?.(dualPayload);
+      } else {
+        this.onVoiceMove?.(dualPayload);
+      }
+      entry.dualCents = dualCents;
+    } else if (entry.dualCents !== null) {
+      this.onVoiceEnd?.({
+        voiceId: entry.dualVoiceId,
+        pointerId: event.pointerId,
+        isDual: true,
+        source: 'pointer',
+      });
+      entry.dualCents = null;
+    }
   }
 
   handlePointerEnd(event) {
@@ -211,6 +279,14 @@ export class PointerController {
       pointerId: event.pointerId,
       source: 'pointer',
     });
+    if (entry.dualCents !== null) {
+      this.onVoiceEnd?.({
+        voiceId: entry.dualVoiceId,
+        pointerId: event.pointerId,
+        isDual: true,
+        source: 'pointer',
+      });
+    }
 
     if (this.onDoubleTap && this.doubleTap.onPointerUp({
       pointerId: event.pointerId,
@@ -234,6 +310,14 @@ export class PointerController {
       pointerId: event.pointerId,
       source: 'pointer',
     });
+    if (entry.dualCents !== null) {
+      this.onVoiceEnd?.({
+        voiceId: entry.dualVoiceId,
+        pointerId: event.pointerId,
+        isDual: true,
+        source: 'pointer',
+      });
+    }
   }
 
   clearAll() {

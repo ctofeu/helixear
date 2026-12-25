@@ -15,6 +15,7 @@ import {
   findNearestNode,
   formatCentsAsNote,
   frequencyToCents,
+  resolveLooseSnap,
   resolveOvertoneBend,
   spiralAngleToCents,
 } from '../public/src/core/tuning.js';
@@ -196,4 +197,148 @@ test('resolveOvertoneBend erzwingt klaren Erst-Snap, asymmetrische Bend-Ratio & 
   const lowBounds = computeOvertoneBendBounds(0, nodes, { bendRatioUp: 0.45, bendRatioDown: 0.35 });
   const highBounds = computeOvertoneBendBounds(14, nodes, { bendRatioUp: 0.45, bendRatioDown: 0.35 });
   assert.ok(highBounds.maxBendUp < lowBounds.maxBendUp * 0.15);
+});
+
+test('resolveLooseSnap schnappt am Nachbar-Radius ein und meldet dualCents bei Überlappung', () => {
+  const div12 = PRESET_DIVISIONS['12-tet'];
+
+  // Ohne Überlappung (r = 35¢ < 50¢ in 12-TET): bis 4864 solo benden, ab 4865 auf 4900 einschnappen
+  const bendBefore = resolveLooseSnap({
+    bentCents: 4864,
+    anchorCents: 4800,
+    division: div12,
+    snapRadiusCents: 35,
+  });
+  assert.equal(bendBefore.snapped, false);
+  assert.equal(bendBefore.snappedToNewAnchor, false);
+  assert.equal(bendBefore.outputCents, 4864);
+  assert.equal(bendBefore.dualCents, null);
+
+  const snapAtNeighbor = resolveLooseSnap({
+    bentCents: 4865,
+    anchorCents: 4800,
+    division: div12,
+    snapRadiusCents: 35,
+  });
+  assert.equal(snapAtNeighbor.snapped, true);
+  assert.equal(snapAtNeighbor.snappedToNewAnchor, true);
+  assert.equal(snapAtNeighbor.outputCents, 4900);
+  assert.equal(snapAtNeighbor.anchorCents, 4900);
+  assert.equal(snapAtNeighbor.dualCents, null);
+
+  // Mit Überlappung (r = 65¢ > 50¢ in 12-TET): Überlappungszone 4835..4865
+  const soloBeforeOverlap = resolveLooseSnap({
+    bentCents: 4820,
+    anchorCents: 4800,
+    division: div12,
+    snapRadiusCents: 65,
+  });
+  assert.equal(soloBeforeOverlap.snapped, false);
+  assert.equal(soloBeforeOverlap.dualCents, null);
+
+  for (const cents of [4835, 4850, 4865]) {
+    const overlap = resolveLooseSnap({
+      bentCents: cents,
+      anchorCents: 4800,
+      division: div12,
+      snapRadiusCents: 65,
+    });
+    assert.equal(overlap.snapped, false);
+    assert.equal(overlap.snappedToNewAnchor, false);
+    assert.equal(overlap.outputCents, cents);
+    assert.equal(overlap.dualCents, 4900);
+  }
+
+  const exitOverlap = resolveLooseSnap({
+    bentCents: 4866,
+    anchorCents: 4800,
+    division: div12,
+    snapRadiusCents: 65,
+  });
+  assert.equal(exitOverlap.snapped, true);
+  assert.equal(exitOverlap.snappedToNewAnchor, true);
+  assert.equal(exitOverlap.outputCents, 4900);
+  assert.equal(exitOverlap.anchorCents, 4900);
+  assert.equal(exitOverlap.dualCents, null);
+});
+
+test('resolveOvertoneBend meldet dualCents in überlappenden Bend-Zonen (auf- und abwärts)', () => {
+  const nodes = buildOvertoneNodes({ rootCents: 2400, minPartial: 1, maxPartial: 16 });
+  // Zwischen Oberton 1 (2400¢) und Oberton 2 (3600¢): gap = 1200¢
+  // bendRatioUp = 0.7 -> maxBendUp = 840¢ (bis 3240¢)
+  // bendRatioDown = 0.6 -> maxBendDown = 720¢ (ab 2880¢)
+  // Überlappungszone: 2880..3240¢
+
+  const upSolo = resolveOvertoneBend({
+    rawCents: 2800,
+    anchorIndex: 0,
+    overtoneNodes: nodes,
+    bendRatioUp: 0.7,
+    bendRatioDown: 0.6,
+    snapEnabled: true,
+  });
+  assert.equal(upSolo.snapped, false);
+  assert.equal(upSolo.dualCents, null);
+
+  const upOverlap = resolveOvertoneBend({
+    rawCents: 3000,
+    anchorIndex: 0,
+    overtoneNodes: nodes,
+    bendRatioUp: 0.7,
+    bendRatioDown: 0.6,
+    snapEnabled: true,
+  });
+  assert.equal(upOverlap.snapped, false);
+  assert.equal(upOverlap.snappedToNewAnchor, false);
+  assert.equal(upOverlap.dualCents, 3600);
+
+  const upSnap = resolveOvertoneBend({
+    rawCents: 3250,
+    anchorIndex: 0,
+    overtoneNodes: nodes,
+    bendRatioUp: 0.7,
+    bendRatioDown: 0.6,
+    snapEnabled: true,
+  });
+  assert.equal(upSnap.snapped, true);
+  assert.equal(upSnap.snappedToNewAnchor, true);
+  assert.equal(upSnap.anchorIndex, 1);
+  assert.equal(upSnap.dualCents, null);
+
+  // Abwärts von Oberton 2 (3600¢): solo bei 3300¢, Überlappung bei 3000¢, Snap bei 2870¢
+  const downSolo = resolveOvertoneBend({
+    rawCents: 3300,
+    anchorIndex: 1,
+    overtoneNodes: nodes,
+    bendRatioUp: 0.7,
+    bendRatioDown: 0.6,
+    snapEnabled: true,
+  });
+  assert.equal(downSolo.snapped, false);
+  assert.equal(downSolo.dualCents, null);
+
+  const downOverlap = resolveOvertoneBend({
+    rawCents: 3000,
+    anchorIndex: 1,
+    overtoneNodes: nodes,
+    bendRatioUp: 0.7,
+    bendRatioDown: 0.6,
+    snapEnabled: true,
+  });
+  assert.equal(downOverlap.snapped, false);
+  assert.equal(downOverlap.snappedToNewAnchor, false);
+  assert.equal(downOverlap.dualCents, 2400);
+
+  const downSnap = resolveOvertoneBend({
+    rawCents: 2870,
+    anchorIndex: 1,
+    overtoneNodes: nodes,
+    bendRatioUp: 0.7,
+    bendRatioDown: 0.6,
+    snapEnabled: true,
+  });
+  assert.equal(downSnap.snapped, true);
+  assert.equal(downSnap.snappedToNewAnchor, true);
+  assert.equal(downSnap.anchorIndex, 0);
+  assert.equal(downSnap.dualCents, null);
 });
