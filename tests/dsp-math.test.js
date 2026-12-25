@@ -49,6 +49,22 @@ test('computeRadialModulation klemmt [0,1] und moduliert alle drei Zielparameter
   const vibHigh = computeRadialModulation(1, 'vibrato', profile, 1);
   assert.ok(vibLow.vibratoDepthCents < vibHigh.vibratoDepthCents);
   assert.ok(vibHigh.vibratoDepthCents >= 50);
+
+  // neues Ziel 'vibratoRate' (Vibrato-Länge / Tempo)
+  const rateSlow = computeRadialModulation(0, 'vibratoRate', { ...profile, vibratoDepthCents: 0 }, 1);
+  const rateMid = computeRadialModulation(0.5, 'vibratoRate', { ...profile, vibratoDepthCents: 0 }, 1);
+  const rateFast = computeRadialModulation(1, 'vibratoRate', { ...profile, vibratoDepthCents: 0 }, 1);
+  assert.ok(rateSlow.vibratoRateHz < rateMid.vibratoRateHz && rateMid.vibratoRateHz < rateFast.vibratoRateHz);
+  assert.ok(rateSlow.vibratoDepthCents > 0);
+  const rateKeepDepth = computeRadialModulation(0.2, 'vibratoRate', { ...profile, vibratoDepthCents: 30 }, 1);
+  assert.equal(rateKeepDepth.vibratoDepthCents, 30);
+
+  // neues Ziel 'volume' (Lautstärke)
+  const volOff = computeRadialModulation(0.1, 'volume', profile, 0);
+  assert.equal(volOff.volumeGain, 1);
+  const volLow = computeRadialModulation(0, 'volume', profile, 1);
+  const volHigh = computeRadialModulation(1, 'volume', profile, 1);
+  assert.ok(volLow.volumeGain > 0 && volLow.volumeGain < volHigh.volumeGain);
 });
 
 test('resolveEffectiveProfile trennt Vorgabe und Antwort nur wenn aktiviert', () => {

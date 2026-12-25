@@ -34,6 +34,7 @@ export function computeRadialModulation(radialNorm, radialTarget, profile, radia
   const baseSubLevel = clampNumber(profile?.subLevel, 0, 1, 0.2);
   const baseOsc2Level = clampNumber(profile?.osc2Level, 0, 1, 0.35);
   const baseOsc2Detune = clampNumber(profile?.osc2DetuneCents, -100, 100, 7);
+  const baseVibratoRate = clampNumber(profile?.vibratoRateHz, 0.1, 20, 5);
   const baseVibratoDepth = clampNumber(profile?.vibratoDepthCents, 0, 100, 0);
 
   if (amt === 0) {
@@ -44,7 +45,9 @@ export function computeRadialModulation(radialNorm, radialTarget, profile, radia
       osc2Level: baseOsc2Level,
       osc2DetuneCents: baseOsc2Detune,
       pitchOffsetCents: 0,
+      vibratoRateHz: baseVibratoRate,
       vibratoDepthCents: baseVibratoDepth,
+      volumeGain: 1,
     };
   }
 
@@ -57,7 +60,9 @@ export function computeRadialModulation(radialNorm, radialTarget, profile, radia
       osc2Level: clampNumber(baseOsc2Level * scale, 0, 1, baseOsc2Level),
       osc2DetuneCents: baseOsc2Detune,
       pitchOffsetCents: 0,
+      vibratoRateHz: baseVibratoRate,
       vibratoDepthCents: baseVibratoDepth,
+      volumeGain: 1,
     };
   }
 
@@ -69,7 +74,46 @@ export function computeRadialModulation(radialNorm, radialTarget, profile, radia
       osc2Level: baseOsc2Level,
       osc2DetuneCents: baseOsc2Detune,
       pitchOffsetCents: 0,
+      vibratoRateHz: baseVibratoRate,
       vibratoDepthCents: clampNumber(baseVibratoDepth + r * 60 * amt, 0, 100, baseVibratoDepth),
+      volumeGain: 1,
+    };
+  }
+
+  if (radialTarget === 'vibratoRate') {
+    // Innen langsam (lange Vibrato-Periode), außen schnell (kurze Periode)
+    const rateSpan = 1 + 3 * amt;
+    const rateHz = clampNumber(baseVibratoRate * Math.pow(rateSpan, (r - 0.5) * 2), 0.3, 18, baseVibratoRate);
+    const depthCents = baseVibratoDepth > 0
+      ? baseVibratoDepth
+      : clampNumber(Math.round(18 * amt), 0, 100, 0);
+    return {
+      radialNorm: r,
+      cutoffHz: baseCutoff,
+      subLevel: baseSubLevel,
+      osc2Level: baseOsc2Level,
+      osc2DetuneCents: baseOsc2Detune,
+      pitchOffsetCents: 0,
+      vibratoRateHz: rateHz,
+      vibratoDepthCents: depthCents,
+      volumeGain: 1,
+    };
+  }
+
+  if (radialTarget === 'volume') {
+    const minGain = Math.max(0.05, 1 - 0.92 * amt);
+    const maxGain = 1 + 0.35 * amt;
+    const volumeGain = minGain + (maxGain - minGain) * Math.pow(r, 1.35);
+    return {
+      radialNorm: r,
+      cutoffHz: baseCutoff,
+      subLevel: baseSubLevel,
+      osc2Level: baseOsc2Level,
+      osc2DetuneCents: baseOsc2Detune,
+      pitchOffsetCents: 0,
+      vibratoRateHz: baseVibratoRate,
+      vibratoDepthCents: baseVibratoDepth,
+      volumeGain,
     };
   }
 
@@ -82,7 +126,9 @@ export function computeRadialModulation(radialNorm, radialTarget, profile, radia
     osc2Level: baseOsc2Level,
     osc2DetuneCents: baseOsc2Detune,
     pitchOffsetCents: 0,
+    vibratoRateHz: baseVibratoRate,
     vibratoDepthCents: baseVibratoDepth,
+    volumeGain: 1,
   };
 }
 

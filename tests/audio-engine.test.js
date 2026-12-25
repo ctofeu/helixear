@@ -230,3 +230,31 @@ test('SynthEngine trennt Vorgabe- und Antwort-Profile und unterstützt playTimed
 
   await engine.destroy();
 });
+
+test('SynthEngine führt radiale Ziele volume und vibratoRate live auf aktiven Stimmen nach', async () => {
+  const state = createDefaultState();
+  state.input.radialTarget = 'volume';
+  state.input.radialAmount = 1;
+
+  const engine = new SynthEngine(state, {
+    createAudioContext: (opts) => new MockAudioContext(opts),
+  });
+  await engine.ensureReady();
+  engine.noteOn('v1', 5700, { radialNorm: 0.1 });
+  const v = engine.activeVoices.get('v1');
+  const lowGain = v.exprGain.gain.value;
+  engine.noteMove('v1', Number.NaN, { radialNorm: 0.95 });
+  const highGain = v.exprGain.gain.value;
+  assert.ok(lowGain < highGain);
+
+  state.input.radialTarget = 'vibratoRate';
+  engine.syncState(state);
+  engine.noteMove('v1', Number.NaN, { radialNorm: 0 });
+  const slowRate = v.lfoOsc.frequency.value;
+  engine.noteMove('v1', Number.NaN, { radialNorm: 1 });
+  const fastRate = v.lfoOsc.frequency.value;
+  assert.ok(slowRate < fastRate);
+  assert.ok(v.effectiveVibratoDepthCents > 0);
+
+  await engine.destroy();
+});

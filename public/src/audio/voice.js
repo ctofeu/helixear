@@ -62,7 +62,9 @@ export class SynthVoice {
     const initialMod = computeRadialModulation(radialNorm, this.radialTarget, this.profile, this.radialAmount);
     this.radialNorm = initialMod.radialNorm;
     this.radialPitchOffsetCents = initialMod.pitchOffsetCents;
+    this.effectiveVibratoRateHz = initialMod.vibratoRateHz;
     this.effectiveVibratoDepthCents = initialMod.vibratoDepthCents;
+    this.effectiveVolumeGain = initialMod.volumeGain;
 
     this.voiceStartTime = startTime;
     this.glideStartCents = absCents;
@@ -79,6 +81,9 @@ export class SynthVoice {
 
     this.envGain = ctx.createGain();
     this.envGain.gain.setValueAtTime(MIN_SAFE_GAIN, startTime);
+
+    this.exprGain = ctx.createGain();
+    this.exprGain.gain.setValueAtTime(this.effectiveVolumeGain, startTime);
 
     this.mainGain = ctx.createGain();
     this.mainGain.gain.setValueAtTime(MAIN_GAIN_SCALE, startTime);
@@ -109,7 +114,7 @@ export class SynthVoice {
 
     this.lfoOsc = ctx.createOscillator();
     this.lfoOsc.type = 'sine';
-    this.lfoOsc.frequency.setValueAtTime(clampNumber(this.profile.vibratoRateHz, 0.1, 20, 5), startTime);
+    this.lfoOsc.frequency.setValueAtTime(this.effectiveVibratoRateHz, startTime);
 
     this.lfoGain = ctx.createGain();
     this.lfoGain.gain.setValueAtTime(this.effectiveVibratoDepthCents, startTime);
@@ -124,7 +129,8 @@ export class SynthVoice {
     this.osc2Gain.connect(this.filter);
 
     this.filter.connect(this.envGain);
-    this.envGain.connect(this.destination);
+    this.envGain.connect(this.exprGain);
+    this.exprGain.connect(this.destination);
 
     this.lfoOsc.connect(this.lfoGain);
     this.lfoGain.connect(this.mainOsc.detune);
@@ -198,7 +204,9 @@ export class SynthVoice {
     const mod = computeRadialModulation(radialNorm, this.radialTarget, this.profile, this.radialAmount);
     this.radialNorm = mod.radialNorm;
     this.radialPitchOffsetCents = mod.pitchOffsetCents;
+    this.effectiveVibratoRateHz = mod.vibratoRateHz;
     this.effectiveVibratoDepthCents = mod.vibratoDepthCents;
+    this.effectiveVolumeGain = mod.volumeGain;
 
     this.filter.frequency.setTargetAtTime(mod.cutoffHz, now, PARAM_TIME_CONSTANT_SEC);
     this.subGain.gain.setTargetAtTime(mod.subLevel * AUX_GAIN_SCALE, now, PARAM_TIME_CONSTANT_SEC);
@@ -211,7 +219,9 @@ export class SynthVoice {
     this.mainOsc.detune.setTargetAtTime(mod.pitchOffsetCents, now, PARAM_TIME_CONSTANT_SEC);
     this.subOsc.detune.setTargetAtTime(mod.pitchOffsetCents, now, PARAM_TIME_CONSTANT_SEC);
     this.osc2.detune.setTargetAtTime(mod.osc2DetuneCents + mod.pitchOffsetCents, now, PARAM_TIME_CONSTANT_SEC);
+    this.lfoOsc.frequency.setTargetAtTime(this.effectiveVibratoRateHz, now, PARAM_TIME_CONSTANT_SEC);
     this.lfoGain.gain.setTargetAtTime(this.effectiveVibratoDepthCents, now, PARAM_TIME_CONSTANT_SEC);
+    this.exprGain.gain.setTargetAtTime(this.effectiveVolumeGain, now, PARAM_TIME_CONSTANT_SEC);
   }
 
   updateProfile(
@@ -235,7 +245,6 @@ export class SynthVoice {
     this.osc2.type = this.profile.osc2Waveform;
     this.filter.type = this.profile.filter.type;
     this.filter.Q.setTargetAtTime(clampNumber(this.profile.filter.q, 0.1, 30, 1.2), now, PARAM_TIME_CONSTANT_SEC);
-    this.lfoOsc.frequency.setTargetAtTime(clampNumber(this.profile.vibratoRateHz, 0.1, 20, 5), now, PARAM_TIME_CONSTANT_SEC);
 
     this.updateRadial(this.radialNorm, now);
     this.updatePitch(this.targetCents, { glideSec: 0, now });
@@ -315,6 +324,7 @@ export class SynthVoice {
       this.osc2Gain,
       this.filter,
       this.envGain,
+      this.exprGain,
     ]) {
       try {
         node.disconnect();
@@ -332,7 +342,7 @@ export class SynthVoice {
         glideStartTime: this.glideStartTime,
         glideSec: this.glideSec,
         radialPitchOffsetCents: this.radialPitchOffsetCents,
-        vibratoRateHz: this.profile.vibratoRateHz,
+        vibratoRateHz: this.effectiveVibratoRateHz,
         vibratoDepthCents: this.effectiveVibratoDepthCents,
         voiceStartTime: this.voiceStartTime,
       },
@@ -349,6 +359,7 @@ export class SynthVoice {
       glidedCents: pitch.glidedCents,
       radialPitchOffsetCents: pitch.radialPitchOffsetCents,
       vibratoOffsetCents: pitch.vibratoOffsetCents,
+      volumeGain: this.effectiveVolumeGain,
       radialNorm: this.radialNorm,
       releasing: this.releasing,
     };

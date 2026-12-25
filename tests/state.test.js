@@ -88,6 +88,9 @@ test('migrateState klemmt Grenzwerte und bereinigt ungültige Enums', () => {
   assert.equal(legacy.input.looseSnap, true);
   assert.equal(legacy.input.overtoneBendRatioUp, 0.6);
   assert.equal(legacy.input.overtoneBendRatioDown, 0.2);
+
+  assert.equal(migrateState({ input: { radialTarget: 'vibratoRate' } }).input.radialTarget, 'vibratoRate');
+  assert.equal(migrateState({ input: { radialTarget: 'volume' } }).input.radialTarget, 'volume');
 });
 
 test('Export/Import-Envelope unterstützt Roundtrip und lehnt ungültige Daten ab', () => {
