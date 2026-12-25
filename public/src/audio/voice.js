@@ -39,6 +39,7 @@ export class SynthVoice {
     absCents,
     radialNorm = 0.5,
     radialTarget = 'filterCutoff',
+    radialAmount = 0.5,
     profile,
     tuning,
     startTime = ctx.currentTime,
@@ -50,6 +51,7 @@ export class SynthVoice {
     this.role = role;
     this.tuning = { ...tuning };
     this.radialTarget = radialTarget;
+    this.radialAmount = clampNumber(radialAmount, 0, 1, 0.5);
     this.profile = cloneProfile(profile);
     this.onEnded = onEnded;
 
@@ -57,9 +59,10 @@ export class SynthVoice {
     this.disposed = false;
     this._endTimer = null;
 
-    const initialMod = computeRadialModulation(radialNorm, this.radialTarget, this.profile);
+    const initialMod = computeRadialModulation(radialNorm, this.radialTarget, this.profile, this.radialAmount);
     this.radialNorm = initialMod.radialNorm;
     this.radialPitchOffsetCents = initialMod.pitchOffsetCents;
+    this.effectiveVibratoDepthCents = initialMod.vibratoDepthCents;
 
     this.voiceStartTime = startTime;
     this.glideStartCents = absCents;
@@ -67,7 +70,7 @@ export class SynthVoice {
     this.glideStartTime = startTime;
     this.glideSec = 0;
 
-    const mainFreq = this._computeMainFreq(absCents + this.radialPitchOffsetCents);
+    const mainFreq = this._computeMainFreq(absCents);
 
     this.filter = ctx.createBiquadFilter();
     this.filter.type = this.profile.filter.type;
@@ -92,22 +95,24 @@ export class SynthVoice {
     this.mainOsc = ctx.createOscillator();
     this.mainOsc.type = this.profile.waveform;
     this.mainOsc.frequency.setValueAtTime(mainFreq, startTime);
+    this.mainOsc.detune.setValueAtTime(this.radialPitchOffsetCents, startTime);
 
     this.subOsc = ctx.createOscillator();
     this.subOsc.type = 'sine';
     this.subOsc.frequency.setValueAtTime(clampFrequency(mainFreq * 0.5), startTime);
+    this.subOsc.detune.setValueAtTime(this.radialPitchOffsetCents, startTime);
 
     this.osc2 = ctx.createOscillator();
     this.osc2.type = this.profile.osc2Waveform;
     this.osc2.frequency.setValueAtTime(mainFreq, startTime);
-    this.osc2.detune.setValueAtTime(initialMod.osc2DetuneCents, startTime);
+    this.osc2.detune.setValueAtTime(initialMod.osc2DetuneCents + this.radialPitchOffsetCents, startTime);
 
     this.lfoOsc = ctx.createOscillator();
     this.lfoOsc.type = 'sine';
     this.lfoOsc.frequency.setValueAtTime(clampNumber(this.profile.vibratoRateHz, 0.1, 20, 5), startTime);
 
     this.lfoGain = ctx.createGain();
-    this.lfoGain.gain.setValueAtTime(clampNumber(this.profile.vibratoDepthCents, 0, 100, 0), startTime);
+    this.lfoGain.gain.setValueAtTime(this.effectiveVibratoDepthCents, startTime);
 
     // Signalkette aufbauen
     this.mainOsc.connect(this.mainGain);
@@ -183,17 +188,17 @@ export class SynthVoice {
     this.glideStartTime = now;
     this.glideSec = clampedGlide;
 
-    this._applyFrequencyRamp(newCents + this.radialPitchOffsetCents, clampedGlide, now);
+    this._applyFrequencyRamp(newCents, clampedGlide, now);
   }
 
   updateRadial(radialNorm, now = this.ctx.currentTime) {
     if (this.disposed) {
       return;
     }
-    const mod = computeRadialModulation(radialNorm, this.radialTarget, this.profile);
+    const mod = computeRadialModulation(radialNorm, this.radialTarget, this.profile, this.radialAmount);
     this.radialNorm = mod.radialNorm;
-    const prevPitchOffset = this.radialPitchOffsetCents;
     this.radialPitchOffsetCents = mod.pitchOffsetCents;
+    this.effectiveVibratoDepthCents = mod.vibratoDepthCents;
 
     this.filter.frequency.setTargetAtTime(mod.cutoffHz, now, PARAM_TIME_CONSTANT_SEC);
     this.subGain.gain.setTargetAtTime(mod.subLevel * AUX_GAIN_SCALE, now, PARAM_TIME_CONSTANT_SEC);
@@ -202,28 +207,28 @@ export class SynthVoice {
       now,
       PARAM_TIME_CONSTANT_SEC,
     );
-    this.osc2.detune.setTargetAtTime(mod.osc2DetuneCents, now, PARAM_TIME_CONSTANT_SEC);
-
-    if (Math.abs(prevPitchOffset - mod.pitchOffsetCents) > 1e-6) {
-      const currentGlidedCents = computeGlidePitch(
-        this.glideStartCents,
-        this.targetCents,
-        now - this.glideStartTime,
-        this.glideSec,
-      );
-      const effectiveHz = this._computeMainFreq(currentGlidedCents + this.radialPitchOffsetCents);
-      this.mainOsc.frequency.setTargetAtTime(effectiveHz, now, PARAM_TIME_CONSTANT_SEC);
-      this.subOsc.frequency.setTargetAtTime(clampFrequency(effectiveHz * 0.5), now, PARAM_TIME_CONSTANT_SEC);
-      this.osc2.frequency.setTargetAtTime(effectiveHz, now, PARAM_TIME_CONSTANT_SEC);
-    }
+    // Detune unabhängig von frequency/Glide über Web-Audio detune-AudioParam anwenden
+    this.mainOsc.detune.setTargetAtTime(mod.pitchOffsetCents, now, PARAM_TIME_CONSTANT_SEC);
+    this.subOsc.detune.setTargetAtTime(mod.pitchOffsetCents, now, PARAM_TIME_CONSTANT_SEC);
+    this.osc2.detune.setTargetAtTime(mod.osc2DetuneCents + mod.pitchOffsetCents, now, PARAM_TIME_CONSTANT_SEC);
+    this.lfoGain.gain.setTargetAtTime(this.effectiveVibratoDepthCents, now, PARAM_TIME_CONSTANT_SEC);
   }
 
-  updateProfile(newProfile, { radialTarget = this.radialTarget, tuning = this.tuning, now = this.ctx.currentTime } = {}) {
+  updateProfile(
+    newProfile,
+    {
+      radialTarget = this.radialTarget,
+      radialAmount = this.radialAmount,
+      tuning = this.tuning,
+      now = this.ctx.currentTime,
+    } = {},
+  ) {
     if (this.disposed) {
       return;
     }
     this.profile = cloneProfile(newProfile);
     this.radialTarget = radialTarget;
+    this.radialAmount = clampNumber(radialAmount, 0, 1, 0.5);
     this.tuning = { ...tuning };
 
     this.mainOsc.type = this.profile.waveform;
@@ -231,7 +236,6 @@ export class SynthVoice {
     this.filter.type = this.profile.filter.type;
     this.filter.Q.setTargetAtTime(clampNumber(this.profile.filter.q, 0.1, 30, 1.2), now, PARAM_TIME_CONSTANT_SEC);
     this.lfoOsc.frequency.setTargetAtTime(clampNumber(this.profile.vibratoRateHz, 0.1, 20, 5), now, PARAM_TIME_CONSTANT_SEC);
-    this.lfoGain.gain.setTargetAtTime(clampNumber(this.profile.vibratoDepthCents, 0, 100, 0), now, PARAM_TIME_CONSTANT_SEC);
 
     this.updateRadial(this.radialNorm, now);
     this.updatePitch(this.targetCents, { glideSec: 0, now });
@@ -329,7 +333,7 @@ export class SynthVoice {
         glideSec: this.glideSec,
         radialPitchOffsetCents: this.radialPitchOffsetCents,
         vibratoRateHz: this.profile.vibratoRateHz,
-        vibratoDepthCents: this.profile.vibratoDepthCents,
+        vibratoDepthCents: this.effectiveVibratoDepthCents,
         voiceStartTime: this.voiceStartTime,
       },
       nowSec: now,

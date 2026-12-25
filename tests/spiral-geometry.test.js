@@ -105,3 +105,25 @@ test('buildSpiralNodes erzeugt erwartete Knotenanzahl für 12-TET und 17-TET', (
   assert.equal(nodes17.length, 69);
   assert.equal(nodes17.filter((n) => n.isRoot).length, 5);
 });
+
+test('computeSpiralLayout unterstützt beliebige minCents/maxCents (z. B. Hz-Bereich) und Naturton-Knoten', () => {
+  // A2 (110 Hz = 3300¢) bis A5 (880 Hz = 6900¢) = 3.0 Drehungen
+  const hzLayout = computeSpiralLayout({ width: 500, height: 500, minCents: 3300, maxCents: 6900, turnsPerOctave: 1 });
+  assert.ok(Math.abs(hzLayout.totalTurns - 3.0) < EPS);
+
+  for (const cents of [3300, 4200, 4800, 5700, 6900]) {
+    const pt = centsToSpiralPoint(cents, hzLayout);
+    const hit = pointToSpiralHit(pt.x, pt.y, hzLayout);
+    assert.ok(Math.abs(hit.rawCents - cents) < 0.05, `Erwartet ${cents}, erhalten ${hit.rawCents}`);
+  }
+
+  const overtoneNodes = buildSpiralNodes(PRESET_DIVISIONS['12-tet'], hzLayout, {
+    enabled: true,
+    rootCents: 3300,
+    count: 10,
+  });
+  assert.ok(overtoneNodes.length >= 6);
+  assert.equal(overtoneNodes[0].partial, 1);
+  assert.equal(overtoneNodes[0].isRoot, true);
+  assert.ok(overtoneNodes[0].intensity > overtoneNodes[overtoneNodes.length - 1].intensity);
+});

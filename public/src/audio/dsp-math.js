@@ -27,22 +27,37 @@ export function computeAutoGain(activeVoiceCount, enabled = true) {
   return 1 / Math.sqrt(count);
 }
 
-export function computeRadialModulation(radialNorm, radialTarget, profile) {
+export function computeRadialModulation(radialNorm, radialTarget, profile, radialAmount = 0.5) {
   const r = clampNumber(radialNorm, 0, 1, 0.5);
+  const amt = clampNumber(radialAmount, 0, 1, 0.5);
   const baseCutoff = clampNumber(profile?.filter?.cutoffHz, 40, MAX_SAFE_FREQ_HZ, 2600);
   const baseSubLevel = clampNumber(profile?.subLevel, 0, 1, 0.2);
   const baseOsc2Level = clampNumber(profile?.osc2Level, 0, 1, 0.35);
   const baseOsc2Detune = clampNumber(profile?.osc2DetuneCents, -100, 100, 7);
+  const baseVibratoDepth = clampNumber(profile?.vibratoDepthCents, 0, 100, 0);
 
-  if (radialTarget === 'harmonics') {
-    const scale = 0.2 + 1.6 * r;
+  if (amt === 0) {
     return {
       radialNorm: r,
-      cutoffHz: clampNumber(baseCutoff * Math.pow(1.6, (r - 0.5) * 2), 40, MAX_SAFE_FREQ_HZ, baseCutoff),
+      cutoffHz: baseCutoff,
+      subLevel: baseSubLevel,
+      osc2Level: baseOsc2Level,
+      osc2DetuneCents: baseOsc2Detune,
+      pitchOffsetCents: 0,
+      vibratoDepthCents: baseVibratoDepth,
+    };
+  }
+
+  if (radialTarget === 'harmonics') {
+    const scale = 1 + (r - 0.5) * 1.6 * amt;
+    return {
+      radialNorm: r,
+      cutoffHz: clampNumber(baseCutoff * Math.pow(1 + 2.4 * amt, (r - 0.5) * 2), 40, MAX_SAFE_FREQ_HZ, baseCutoff),
       subLevel: clampNumber(baseSubLevel * scale, 0, 1, baseSubLevel),
       osc2Level: clampNumber(baseOsc2Level * scale, 0, 1, baseOsc2Level),
       osc2DetuneCents: baseOsc2Detune,
       pitchOffsetCents: 0,
+      vibratoDepthCents: baseVibratoDepth,
     };
   }
 
@@ -52,19 +67,34 @@ export function computeRadialModulation(radialNorm, radialTarget, profile) {
       cutoffHz: baseCutoff,
       subLevel: baseSubLevel,
       osc2Level: baseOsc2Level,
-      osc2DetuneCents: clampNumber(baseOsc2Detune + (r - 0.5) * 40, -100, 100, baseOsc2Detune),
-      pitchOffsetCents: (r - 0.5) * 24,
+      osc2DetuneCents: clampNumber(baseOsc2Detune + (r - 0.5) * 80 * amt, -100, 100, baseOsc2Detune),
+      pitchOffsetCents: (r - 0.5) * 48 * amt,
+      vibratoDepthCents: baseVibratoDepth,
+    };
+  }
+
+  if (radialTarget === 'vibrato') {
+    return {
+      radialNorm: r,
+      cutoffHz: baseCutoff,
+      subLevel: baseSubLevel,
+      osc2Level: baseOsc2Level,
+      osc2DetuneCents: baseOsc2Detune,
+      pitchOffsetCents: 0,
+      vibratoDepthCents: clampNumber(baseVibratoDepth + r * 60 * amt, 0, 100, baseVibratoDepth),
     };
   }
 
   // Default: 'filterCutoff'
+  const cutoffSpan = 1 + 6 * amt;
   return {
     radialNorm: r,
-    cutoffHz: clampNumber(baseCutoff * Math.pow(4, (r - 0.5) * 2), 40, MAX_SAFE_FREQ_HZ, baseCutoff),
+    cutoffHz: clampNumber(baseCutoff * Math.pow(cutoffSpan, (r - 0.5) * 2), 40, MAX_SAFE_FREQ_HZ, baseCutoff),
     subLevel: baseSubLevel,
     osc2Level: baseOsc2Level,
     osc2DetuneCents: baseOsc2Detune,
     pitchOffsetCents: 0,
+    vibratoDepthCents: baseVibratoDepth,
   };
 }
 

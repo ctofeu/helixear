@@ -61,6 +61,7 @@ export class KeyboardController {
     maxOctave = 5,
     radialNorm = 0.5,
     getDivision,
+    getOvertoneNodes = null,
     onVoiceStart,
     onVoiceMove,
     onVoiceEnd,
@@ -74,6 +75,7 @@ export class KeyboardController {
     this.maxOctave = maxOctave;
     this.radialNorm = radialNorm;
     this.getDivision = getDivision;
+    this.getOvertoneNodes = getOvertoneNodes;
     this.onVoiceStart = onVoiceStart;
     this.onVoiceMove = onVoiceMove;
     this.onVoiceEnd = onVoiceEnd;
@@ -161,7 +163,24 @@ export class KeyboardController {
       return;
     }
 
-    const mapped = mapKeyCodeToStep(event.code, this.baseOctave, this.getDivision());
+    const overtoneNodes = this.getOvertoneNodes ? this.getOvertoneNodes() : null;
+    let mapped = null;
+    if (Array.isArray(overtoneNodes) && overtoneNodes.length > 0) {
+      const idx = KEYBOARD_STEP_CODES.indexOf(event.code);
+      if (idx >= 0 && idx < overtoneNodes.length) {
+        const node = overtoneNodes[idx];
+        mapped = {
+          code: event.code,
+          index: idx,
+          octave: node.octave,
+          stepIndex: node.stepIndex,
+          absCents: node.absCents,
+          label: `#${node.partial}`,
+        };
+      }
+    } else {
+      mapped = mapKeyCodeToStep(event.code, this.baseOctave, this.getDivision());
+    }
     if (!mapped) {
       return;
     }

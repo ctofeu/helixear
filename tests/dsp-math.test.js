@@ -38,12 +38,24 @@ test('computeRadialModulation klemmt [0,1] und moduliert alle drei Zielparameter
   assert.ok(harmLow.osc2Level < harmHigh.osc2Level);
   assert.ok(harmLow.cutoffHz < harmHigh.cutoffHz);
 
-  const detLow = computeRadialModulation(0, 'detune', profile);
-  const detMid = computeRadialModulation(0.5, 'detune', profile);
-  const detHigh = computeRadialModulation(1, 'detune', profile);
+  const detLow = computeRadialModulation(0, 'detune', profile, 0.5);
+  const detMid = computeRadialModulation(0.5, 'detune', profile, 0.5);
+  const detHigh = computeRadialModulation(1, 'detune', profile, 0.5);
   assert.ok(detLow.osc2DetuneCents < detMid.osc2DetuneCents && detMid.osc2DetuneCents < detHigh.osc2DetuneCents);
   assert.ok(detLow.pitchOffsetCents < 0 && detHigh.pitchOffsetCents > 0);
   assert.equal(detMid.pitchOffsetCents, 0);
+
+  // radialAmount = 0 -> keinerlei Modulation
+  const off = computeRadialModulation(1, 'filterCutoff', profile, 0);
+  assert.equal(off.cutoffHz, profile.filter.cutoffHz);
+  assert.equal(off.pitchOffsetCents, 0);
+  assert.equal(off.vibratoDepthCents, profile.vibratoDepthCents);
+
+  // neues Ziel 'vibrato'
+  const vibLow = computeRadialModulation(0, 'vibrato', profile, 1);
+  const vibHigh = computeRadialModulation(1, 'vibrato', profile, 1);
+  assert.ok(vibLow.vibratoDepthCents < vibHigh.vibratoDepthCents);
+  assert.ok(vibHigh.vibratoDepthCents >= 50);
 });
 
 test('resolveEffectiveProfile trennt Vorgabe und Antwort nur wenn aktiviert', () => {

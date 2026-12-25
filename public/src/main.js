@@ -1,4 +1,14 @@
-import { A4_ABS_CENTS, PRESET_DIVISIONS, centsToFrequency, findNearestNode } from './core/tuning.js';
+import {
+  A4_ABS_CENTS,
+  OVERTONE_DIVISION_ID,
+  PRESET_DIVISIONS,
+  buildOvertoneNodes,
+  centsToFrequency,
+  findNearestNode,
+  findNearestOvertoneNode,
+  formatCentsAsNote,
+  frequencyToCents,
+} from './core/tuning.js';
 import { SCHEMA_VERSION, migrateState } from './core/state.js';
 import {
   clearPersistedState,
@@ -34,7 +44,54 @@ function createPill(text, accent = false) {
 }
 
 function getActiveDivision(state) {
+  if (state.tuning.divisionId === OVERTONE_DIVISION_ID) {
+    return PRESET_DIVISIONS['12-tet'];
+  }
   return resolveDivisionById(state.tuning.divisionId, state.tuning.customDivisions);
+}
+
+function getActiveOvertoneNodes(state) {
+  if (state.tuning.divisionId !== OVERTONE_DIVISION_ID) {
+    return null;
+  }
+  return buildOvertoneNodes({
+    rootCents: state.tuning.overtoneRootCents,
+    count: state.tuning.overtoneCount,
+    minCents: state.tuning.minCents,
+    maxCents: state.tuning.maxCents,
+  });
+}
+
+function populateSemitoneSelect(selectEl, minOctave = 1, maxOctave = 7) {
+  if (!selectEl) {
+    return;
+  }
+  selectEl.replaceChildren();
+  for (let oct = minOctave; oct <= maxOctave; oct += 1) {
+    for (let s = 0; s < 12; s += 1) {
+      const cents = oct * 1200 + s * 100;
+      const opt = document.createElement('option');
+      opt.value = String(cents);
+      opt.textContent = formatCentsAsNote(cents);
+      selectEl.appendChild(opt);
+    }
+  }
+}
+
+function selectClosestOption(selectEl, targetCents) {
+  if (!selectEl || selectEl.options.length === 0) {
+    return;
+  }
+  let bestVal = selectEl.options[0].value;
+  let bestDiff = Number.POSITIVE_INFINITY;
+  for (const opt of selectEl.options) {
+    const diff = Math.abs(Number(opt.value) - targetCents);
+    if (diff < bestDiff) {
+      bestDiff = diff;
+      bestVal = opt.value;
+    }
+  }
+  selectEl.value = bestVal;
 }
 
 function getRefFreq(state) {
@@ -50,11 +107,12 @@ function renderHeaderPills(state, syncTransport, windowRole) {
   const statusContainer = document.getElementById('core-status');
   if (statusContainer) {
     const modeLabel = windowRole.isPopout ? `Pop-out (${windowRole.screen.toUpperCase()})` : state.layout.mode;
+    const divLabel = state.tuning.divisionId === OVERTONE_DIVISION_ID ? 'Naturtöne' : activeDivision.name;
     statusContainer.replaceChildren(
       createPill(`Sync: ${syncTransport}`, syncTransport === 'broadcast-channel'),
       createPill(modeLabel),
       createPill(`A4 = ${refFreq.toFixed(1)} Hz`),
-      createPill(activeDivision.name),
+      createPill(divLabel),
       createPill(`schema v${SCHEMA_VERSION}`),
     );
   }
@@ -103,13 +161,35 @@ function initApp() {
   const spiralHud = document.getElementById('spiral-hud');
   const ctrlDivision = document.getElementById('ctrl-division');
   const ctrlRadialTarget = document.getElementById('ctrl-radial-target');
+  const ctrlRadialAmount = document.getElementById('ctrl-radial-amount');
+  const radialAmountValue = document.getElementById('radial-amount-value');
   const ctrlSnapEnabled = document.getElementById('ctrl-snap-enabled');
   const ctrlSnapRadius = document.getElementById('ctrl-snap-radius');
   const snapRadiusValue = document.getElementById('snap-radius-value');
   const ctrlTrailEnabled = document.getElementById('ctrl-trail-enabled');
-  const btnOctaveDown = document.getElementById('btn-octave-down');
-  const btnOctaveUp = document.getElementById('btn-octave-up');
-  const octaveLabel = document.getElementById('octave-label');
+
+  const ctrlRangeUnit = document.getElementById('ctrl-range-unit');
+  const rangeMinNoteWrap = document.getElementById('range-min-note-wrap');
+  const rangeMaxNoteWrap = document.getElementById('range-max-note-wrap');
+  const rangeMinHzWrap = document.getElementById('range-min-hz-wrap');
+  const rangeMaxHzWrap = document.getElementById('range-max-hz-wrap');
+  const ctrlMinNote = document.getElementById('ctrl-min-note');
+  const ctrlMaxNote = document.getElementById('ctrl-max-note');
+  const ctrlMinHz = document.getElementById('ctrl-min-hz');
+  const ctrlMaxHz = document.getElementById('ctrl-max-hz');
+  const btnTurnsDown = document.getElementById('btn-turns-down');
+  const btnTurnsUp = document.getElementById('btn-turns-up');
+  const turnsLabel = document.getElementById('turns-label');
+
+  const overtoneBar = document.getElementById('overtone-bar');
+  const ctrlOvertoneRoot = document.getElementById('ctrl-overtone-root');
+  const ctrlOvertoneCount = document.getElementById('ctrl-overtone-count');
+  const overtoneCountValue = document.getElementById('overtone-count-value');
+  const overtoneInfo = document.getElementById('overtone-info');
+
+  populateSemitoneSelect(ctrlMinNote, 1, 7);
+  populateSemitoneSelect(ctrlMaxNote, 1, 8);
+  populateSemitoneSelect(ctrlOvertoneRoot, 1, 5);
 
   if (popoutBadgeEl && windowRole.isPopout) {
     popoutBadgeEl.textContent = windowRole.screen === 'spiral' ? 'Pop-out: Spirale' : 'Pop-out: Sound/DSP';
@@ -127,7 +207,9 @@ function initApp() {
   const heldPointers = new Set();
   const heldTrainingVoices = new Map();
 
-  const spiral = spiralCanvasEl ? new SpiralCanvas(spiralCanvasEl, { minOctave: 2, maxOctave: 6 }) : null;
+  const spiral = spiralCanvasEl
+    ? new SpiralCanvas(spiralCanvasEl, { minCents: state.tuning.minCents, maxCents: state.tuning.maxCents })
+    : null;
   const scope = scopeCanvasEl ? new PitchScope(scopeCanvasEl, { windowMs: 4000 }) : null;
   let dspPanel = null;
   let trainingPanel = null;
@@ -177,9 +259,18 @@ function initApp() {
       ctrlDivision.appendChild(group);
     }
 
-    const activeDiv = getActiveDivision(state);
-    state.tuning.divisionId = activeDiv.id;
-    ctrlDivision.value = activeDiv.id;
+    const otOpt = document.createElement('option');
+    otOpt.value = OVERTONE_DIVISION_ID;
+    otOpt.textContent = 'Naturtöne (Obertöne)';
+    ctrlDivision.appendChild(otOpt);
+
+    if (state.tuning.divisionId === OVERTONE_DIVISION_ID) {
+      ctrlDivision.value = OVERTONE_DIVISION_ID;
+    } else {
+      const activeDiv = getActiveDivision(state);
+      state.tuning.divisionId = activeDiv.id;
+      ctrlDivision.value = activeDiv.id;
+    }
   }
 
   function clearChordCommitTimer() {
@@ -338,17 +429,69 @@ function initApp() {
     if (ctrlRadialTarget) {
       ctrlRadialTarget.value = state.input.radialTarget;
     }
+    if (ctrlRadialAmount) {
+      ctrlRadialAmount.value = String(Math.round((state.input.radialAmount ?? 0.5) * 100));
+    }
+    if (radialAmountValue) {
+      radialAmountValue.textContent = `${Math.round((state.input.radialAmount ?? 0.5) * 100)} %`;
+    }
     if (ctrlSnapEnabled) {
       ctrlSnapEnabled.checked = Boolean(state.input.snapEnabled);
     }
     if (ctrlSnapRadius) {
       ctrlSnapRadius.value = String(state.input.snapRadiusCents);
+      ctrlSnapRadius.disabled = !state.input.snapEnabled;
     }
     if (snapRadiusValue) {
       snapRadiusValue.textContent = `${state.input.snapRadiusCents}¢`;
     }
     if (ctrlTrailEnabled) {
       ctrlTrailEnabled.checked = Boolean(state.input.showSpiralTrail);
+    }
+
+    const isHz = state.tuning.rangeUnit === 'hz';
+    if (ctrlRangeUnit) {
+      ctrlRangeUnit.value = state.tuning.rangeUnit;
+    }
+    if (rangeMinNoteWrap) {
+      rangeMinNoteWrap.hidden = isHz;
+    }
+    if (rangeMaxNoteWrap) {
+      rangeMaxNoteWrap.hidden = isHz;
+    }
+    if (rangeMinHzWrap) {
+      rangeMinHzWrap.hidden = !isHz;
+    }
+    if (rangeMaxHzWrap) {
+      rangeMaxHzWrap.hidden = !isHz;
+    }
+    selectClosestOption(ctrlMinNote, state.tuning.minCents);
+    selectClosestOption(ctrlMaxNote, state.tuning.maxCents);
+    if (ctrlMinHz && document.activeElement !== ctrlMinHz) {
+      ctrlMinHz.value = centsToFrequency(state.tuning.minCents, state.tuning).toFixed(1);
+    }
+    if (ctrlMaxHz && document.activeElement !== ctrlMaxHz) {
+      ctrlMaxHz.value = centsToFrequency(state.tuning.maxCents, state.tuning).toFixed(1);
+    }
+    if (turnsLabel) {
+      const turns = ((state.tuning.maxCents - state.tuning.minCents) / 1200) * state.tuning.turnsPerOctave;
+      turnsLabel.textContent = `${turns.toFixed(1)} Dreh.`;
+    }
+
+    const isOvertone = state.tuning.divisionId === OVERTONE_DIVISION_ID;
+    if (overtoneBar) {
+      overtoneBar.hidden = !isOvertone;
+    }
+    selectClosestOption(ctrlOvertoneRoot, state.tuning.overtoneRootCents);
+    if (ctrlOvertoneCount) {
+      ctrlOvertoneCount.value = String(state.tuning.overtoneCount);
+    }
+    if (overtoneCountValue) {
+      overtoneCountValue.textContent = String(state.tuning.overtoneCount);
+    }
+    if (overtoneInfo) {
+      const rootHz = centsToFrequency(state.tuning.overtoneRootCents, state.tuning);
+      overtoneInfo.textContent = `f₀ = ${rootHz.toFixed(1)} Hz (${formatCentsAsNote(state.tuning.overtoneRootCents)})`;
     }
   }
 
@@ -392,15 +535,21 @@ function initApp() {
     }
 
     const hz = centsToFrequency(voiceEvent.outputCents, state.tuning);
-    const nearest = voiceEvent.nearest ?? findNearestNode(voiceEvent.outputCents, getActiveDivision(state));
+    const overtoneNodes = getActiveOvertoneNodes(state);
+    const nearest = voiceEvent.nearest ?? (
+      overtoneNodes
+        ? findNearestOvertoneNode(voiceEvent.outputCents, overtoneNodes)
+        : findNearestNode(voiceEvent.outputCents, getActiveDivision(state))
+    );
     const delta = voiceEvent.rawCents - nearest.nodeCents;
     const deltaStr = `${delta >= 0 ? '+' : ''}${delta.toFixed(1)}¢`;
     const snapStr = voiceEvent.snapped ? 'Snap' : 'Frei';
     const radialPct = Math.round((voiceEvent.radialNorm ?? radialNorm) * 100);
+    const toneName = overtoneNodes ? nearest.label : `${nearest.label}${nearest.octave}`;
 
     spiralHud.replaceChildren();
     const parts = [
-      ['Ton', `${nearest.label}${nearest.octave}`],
+      ['Ton', toneName],
       ['Frequenz', `${hz.toFixed(1)} Hz`],
       ['Offset', deltaStr],
       ['Modus', snapStr],
@@ -780,7 +929,9 @@ function initApp() {
   }
 
   function handleVoiceStart(ev) {
-    const label = ev.nearest ? `${ev.nearest.label}${ev.nearest.octave}` : '';
+    const label = ev.nearest
+      ? (state.tuning.divisionId === OVERTONE_DIVISION_ID ? ev.nearest.label : `${ev.nearest.label}${ev.nearest.octave}`)
+      : '';
     spiral?.setActiveVoice(ev.voiceId, { ...ev, label });
     updateSpiralHud(ev);
 
@@ -802,7 +953,9 @@ function initApp() {
   }
 
   function handleVoiceMove(ev) {
-    const label = ev.nearest ? `${ev.nearest.label}${ev.nearest.octave}` : '';
+    const label = ev.nearest
+      ? (state.tuning.divisionId === OVERTONE_DIVISION_ID ? ev.nearest.label : `${ev.nearest.label}${ev.nearest.octave}`)
+      : '';
     spiral?.setActiveVoice(ev.voiceId, { ...ev, label });
     engine.noteMove(ev.voiceId, ev.outputCents, { radialNorm: ev.radialNorm });
     if (heldTrainingVoices.has(ev.voiceId)) {
@@ -847,6 +1000,7 @@ function initApp() {
     ? new PointerController(spiralCanvasEl, {
       getLayout: () => spiral.getLayout(),
       getDivision: () => getActiveDivision(state),
+      getOvertoneNodes: () => getActiveOvertoneNodes(state),
       getInputConfig: () => state.input,
       onVoiceStart: handleVoiceStart,
       onVoiceMove: handleVoiceMove,
@@ -861,18 +1015,15 @@ function initApp() {
 
   const keyboardCtrl = new KeyboardController({
     baseOctave: 4,
-    minOctave: 2,
-    maxOctave: 5,
+    minOctave: 1,
+    maxOctave: 7,
     radialNorm,
     getDivision: () => getActiveDivision(state),
+    getOvertoneNodes: () => getActiveOvertoneNodes(state),
     onVoiceStart: handleVoiceStart,
     onVoiceMove: handleVoiceMove,
     onVoiceEnd: handleVoiceEnd,
-    onOctaveChange: (oct) => {
-      if (octaveLabel) {
-        octaveLabel.textContent = `Okt. ${oct}`;
-      }
-    },
+    onOctaveChange: () => {},
     onRadialChange: (nextRadial) => {
       radialNorm = nextRadial;
     },
@@ -891,6 +1042,12 @@ function initApp() {
   // Spiral-Steuerleiste
   ctrlDivision?.addEventListener('change', () => {
     state.tuning.divisionId = ctrlDivision.value;
+    if (state.tuning.divisionId === OVERTONE_DIVISION_ID) {
+      // Beim Wechsel auf Naturtöne Grundton auf aktuellen Bereichsstart setzen, falls außerhalb
+      if (state.tuning.overtoneRootCents < state.tuning.minCents || state.tuning.overtoneRootCents > state.tuning.maxCents - 1200) {
+        state.tuning.overtoneRootCents = state.tuning.minCents;
+      }
+    }
     if (state.training.mode !== 'free') {
       session.nextTask(getActiveDivision(state));
       lastFeedback = { text: '', tone: 'neutral' };
@@ -900,6 +1057,14 @@ function initApp() {
   });
   ctrlRadialTarget?.addEventListener('change', () => {
     state.input.radialTarget = ctrlRadialTarget.value;
+    syncAll({ broadcast: true, persist: true });
+  });
+  ctrlRadialAmount?.addEventListener('input', () => {
+    const pct = Number(ctrlRadialAmount.value);
+    state.input.radialAmount = pct / 100;
+    if (radialAmountValue) {
+      radialAmountValue.textContent = `${pct} %`;
+    }
     syncAll({ broadcast: true, persist: true });
   });
   ctrlSnapEnabled?.addEventListener('change', () => {
@@ -918,11 +1083,72 @@ function initApp() {
     state.input.showSpiralTrail = ctrlTrailEnabled.checked;
     syncAll({ broadcast: true, persist: true });
   });
-  btnOctaveDown?.addEventListener('click', () => {
-    keyboardCtrl.setOctave(keyboardCtrl.baseOctave - 1);
+
+  // Bereich / Einheit / Windungen
+  ctrlRangeUnit?.addEventListener('change', () => {
+    state.tuning.rangeUnit = ctrlRangeUnit.value;
+    syncAll({ broadcast: true, persist: true });
   });
-  btnOctaveUp?.addEventListener('click', () => {
-    keyboardCtrl.setOctave(keyboardCtrl.baseOctave + 1);
+  ctrlMinNote?.addEventListener('change', () => {
+    const nextMin = Number(ctrlMinNote.value);
+    state.tuning.minCents = nextMin;
+    if (state.tuning.maxCents < nextMin + 600) {
+      state.tuning.maxCents = Math.min(9600, nextMin + 1200);
+    }
+    syncAll({ broadcast: true, persist: true });
+  });
+  ctrlMaxNote?.addEventListener('change', () => {
+    const nextMax = Number(ctrlMaxNote.value);
+    state.tuning.maxCents = Math.max(state.tuning.minCents + 600, nextMax);
+    syncAll({ broadcast: true, persist: true });
+  });
+  ctrlMinHz?.addEventListener('change', () => {
+    const hz = Number(ctrlMinHz.value);
+    const cents = frequencyToCents(hz, state.tuning);
+    if (Number.isFinite(cents)) {
+      state.tuning.minCents = Math.min(8400, Math.max(1200, cents));
+      if (state.tuning.maxCents < state.tuning.minCents + 600) {
+        state.tuning.maxCents = Math.min(9600, state.tuning.minCents + 1200);
+      }
+      syncAll({ broadcast: true, persist: true });
+    }
+  });
+  ctrlMaxHz?.addEventListener('change', () => {
+    const hz = Number(ctrlMaxHz.value);
+    const cents = frequencyToCents(hz, state.tuning);
+    if (Number.isFinite(cents)) {
+      state.tuning.maxCents = Math.min(9600, Math.max(state.tuning.minCents + 600, cents));
+      syncAll({ broadcast: true, persist: true });
+    }
+  });
+  btnTurnsDown?.addEventListener('click', () => {
+    state.tuning.maxCents = Math.max(state.tuning.minCents + 1200, state.tuning.maxCents - 1200);
+    syncAll({ broadcast: true, persist: true });
+  });
+  btnTurnsUp?.addEventListener('click', () => {
+    state.tuning.maxCents = Math.min(9600, state.tuning.maxCents + 1200);
+    syncAll({ broadcast: true, persist: true });
+  });
+
+  // Oberton-Steuerung
+  ctrlOvertoneRoot?.addEventListener('change', () => {
+    const rootCents = Number(ctrlOvertoneRoot.value);
+    state.tuning.overtoneRootCents = rootCents;
+    if (rootCents < state.tuning.minCents) {
+      state.tuning.minCents = rootCents;
+    }
+    if (rootCents + 1200 > state.tuning.maxCents) {
+      state.tuning.maxCents = Math.min(9600, rootCents + 4800);
+    }
+    syncAll({ broadcast: true, persist: true });
+  });
+  ctrlOvertoneCount?.addEventListener('input', () => {
+    const count = Number(ctrlOvertoneCount.value);
+    state.tuning.overtoneCount = count;
+    if (overtoneCountValue) {
+      overtoneCountValue.textContent = String(count);
+    }
+    syncAll({ broadcast: true, persist: true });
   });
 
   // Audition-Buttons

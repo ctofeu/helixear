@@ -1,28 +1,27 @@
-import { CENTS_PER_OCTAVE } from '../core/tuning.js';
+import { OVERTONE_DIVISION_ID, formatCentsAsNote } from '../core/tuning.js';
 import {
   buildSpiralNodes,
   centsToSpiralPoint,
   computeSpiralLayout,
 } from './spiral-geometry.js';
 
-const DEFAULT_MIN_OCTAVE = 2;
-const DEFAULT_MAX_OCTAVE = 6;
 const MAX_TRAIL_POINTS = 280;
 
 export class SpiralCanvas {
-  constructor(canvas, { minOctave = DEFAULT_MIN_OCTAVE, maxOctave = DEFAULT_MAX_OCTAVE } = {}) {
+  constructor(canvas, { minCents = 2400, maxCents = 7200 } = {}) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
-    this.minOctave = minOctave;
-    this.maxOctave = maxOctave;
+    this.minCents = minCents;
+    this.maxCents = maxCents;
+    this._lastDpr = 1;
 
     this.state = null;
     this.division = null;
     this.layout = computeSpiralLayout({
       width: 420,
       height: 420,
-      minOctave: this.minOctave,
-      maxOctave: this.maxOctave,
+      minCents: this.minCents,
+      maxCents: this.maxCents,
       turnsPerOctave: 1,
     });
 
@@ -41,6 +40,16 @@ export class SpiralCanvas {
     } else {
       window.addEventListener('resize', this._boundResize = () => this._handleResize());
     }
+  }
+
+  _buildLayout(width, height) {
+    return computeSpiralLayout({
+      width,
+      height,
+      minCents: this.state?.tuning?.minCents ?? this.minCents,
+      maxCents: this.state?.tuning?.maxCents ?? this.maxCents,
+      turnsPerOctave: this.state?.tuning?.turnsPerOctave ?? 1,
+    });
   }
 
   _handleResize() {
@@ -62,14 +71,7 @@ export class SpiralCanvas {
       this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     }
 
-    this.layout = computeSpiralLayout({
-      width,
-      height,
-      minOctave: this.minOctave,
-      maxOctave: this.maxOctave,
-      turnsPerOctave: this.state?.tuning?.turnsPerOctave ?? 1,
-    });
-
+    this.layout = this._buildLayout(width, height);
     this.render();
   }
 
@@ -84,13 +86,9 @@ export class SpiralCanvas {
   setState(state, division) {
     this.state = state;
     this.division = division;
-    this.layout = computeSpiralLayout({
-      width: this.layout.width,
-      height: this.layout.height,
-      minOctave: this.minOctave,
-      maxOctave: this.maxOctave,
-      turnsPerOctave: state?.tuning?.turnsPerOctave ?? 1,
-    });
+    this.minCents = state?.tuning?.minCents ?? this.minCents;
+    this.maxCents = state?.tuning?.maxCents ?? this.maxCents;
+    this.layout = this._buildLayout(this.layout.width, this.layout.height);
     if (!state?.input?.showSpiralTrail) {
       this.trailPoints = [];
     }
@@ -169,14 +167,65 @@ export class SpiralCanvas {
     return durationMs;
   }
 
+  _drawSnapArcs(ctx, nodes) {
+    const snapEnabled = Boolean(this.state?.input?.snapEnabled);
+    const snapRadiusCents = Math.max(0, Number(this.state?.input?.snapRadiusCents) || 0);
+    if (!snapEnabled || snapRadiusCents <= 0 || nodes.length === 0) {
+      return;
+    }
+
+    const { minCents, maxCents } = this.layout;
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineWidth = 7;
+
+    for (let i = 0; i < nodes.length; i += 1) {
+      const node = nodes[i];
+      const prevGap = i > 0 ? (node.absCents - nodes[i - 1].absCents) * 0.48 : snapRadiusCents;
+      const nextGap = i < nodes.length - 1 ? (nodes[i + 1].absCents - node.absCents) * 0.48 : snapRadiusCents;
+      const leftSpan = Math.min(snapRadiusCents, prevGap);
+      const rightSpan = Math.min(snapRadiusCents, nextGap);
+      const startCents = Math.max(minCents, node.absCents - leftSpan);
+      const endCents = Math.min(maxCents, node.absCents + rightSpan);
+      if (endCents - startCents < 1) {
+        continue;
+      }
+
+      const alpha = 0.14 + (node.intensity ?? 1) * 0.12;
+      ctx.beginPath();
+      const segments = 6;
+      for (let s = 0; s <= segments; s += 1) {
+        const c = startCents + ((endCents - startCents) * s) / segments;
+        const pt = centsToSpiralPoint(c, this.layout);
+        if (s === 0) {
+          ctx.moveTo(pt.x, pt.y);
+        } else {
+          ctx.lineTo(pt.x, pt.y);
+        }
+      }
+      ctx.strokeStyle = `rgba(78, 205, 196, ${alpha.toFixed(3)})`;
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
   render() {
     const ctx = this.ctx;
     if (!ctx) {
       return;
     }
 
-    const { width, height, cx, cy, minRadius, maxRadius, minOctave, maxOctave, startAngleRad } = this.layout;
+    const { width, height, cx, cy, minRadius, maxRadius, minCents, maxCents, startAngleRad } = this.layout;
     ctx.clearRect(0, 0, width, height);
+
+    const isOvertoneMode = this.state?.tuning?.divisionId === OVERTONE_DIVISION_ID;
+    const overtoneConfig = isOvertoneMode
+      ? {
+        enabled: true,
+        rootCents: this.state?.tuning?.overtoneRootCents ?? minCents,
+        count: this.state?.tuning?.overtoneCount ?? 16,
+      }
+      : null;
 
     // 1. Hintergrund-Radialringe (Orientierung für radiale Modulation)
     const radialSteps = 4;
@@ -200,49 +249,85 @@ export class SpiralCanvas {
     ctx.setLineDash([]);
 
     // 2. Archimedische Spiral-Leitlinie
-    const minCents = minOctave * CENTS_PER_OCTAVE;
-    const maxCents = maxOctave * CENTS_PER_OCTAVE;
     const curveSteps = Math.max(200, Math.round(this.layout.totalTurns * 96));
-
-    ctx.beginPath();
-    for (let i = 0; i <= curveSteps; i += 1) {
-      const absCents = minCents + ((maxCents - minCents) * i) / curveSteps;
-      const pt = centsToSpiralPoint(absCents, this.layout);
-      if (i === 0) {
-        ctx.moveTo(pt.x, pt.y);
-      } else {
-        ctx.lineTo(pt.x, pt.y);
+    if (isOvertoneMode) {
+      // Im Oberton-Modus wird die Bahn nach oben hin leicht dünner und feiner gezeichnet
+      for (let i = 0; i < curveSteps; i += 1) {
+        const t = i / curveSteps;
+        const c0 = minCents + (maxCents - minCents) * t;
+        const c1 = minCents + (maxCents - minCents) * ((i + 1) / curveSteps);
+        const p0 = centsToSpiralPoint(c0, this.layout);
+        const p1 = centsToSpiralPoint(c1, this.layout);
+        const lineWidth = Math.max(0.75, 2.2 - t * 1.4);
+        const alpha = Math.max(0.14, 0.42 - t * 0.26);
+        ctx.beginPath();
+        ctx.moveTo(p0.x, p0.y);
+        ctx.lineTo(p1.x, p1.y);
+        ctx.strokeStyle = `rgba(78, 205, 196, ${alpha.toFixed(3)})`;
+        ctx.lineWidth = lineWidth;
+        ctx.stroke();
       }
+    } else {
+      ctx.beginPath();
+      for (let i = 0; i <= curveSteps; i += 1) {
+        const absCents = minCents + ((maxCents - minCents) * i) / curveSteps;
+        const pt = centsToSpiralPoint(absCents, this.layout);
+        if (i === 0) {
+          ctx.moveTo(pt.x, pt.y);
+        } else {
+          ctx.lineTo(pt.x, pt.y);
+        }
+      }
+      ctx.strokeStyle = 'rgba(78, 205, 196, 0.42)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
     }
-    ctx.strokeStyle = 'rgba(78, 205, 196, 0.42)';
-    ctx.lineWidth = 2;
-    ctx.stroke();
 
-    // 3. Teilungs-Knoten
-    const nodes = buildSpiralNodes(this.division, this.layout);
-    const showStepLabels = (this.division?.stepsPerOctave ?? 12) <= 19;
+    // 3. Teilungs- oder Naturton-Knoten + visueller Snap-Fangbereich
+    const nodes = buildSpiralNodes(this.division, this.layout, overtoneConfig);
+    this._drawSnapArcs(ctx, nodes);
 
+    const showStepLabels = isOvertoneMode || (this.division?.stepsPerOctave ?? 12) <= 19;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
+
     for (const node of nodes) {
-      const r = node.isRoot ? 5.2 : 3.2;
+      const intensity = node.intensity ?? 1;
+      const r = isOvertoneMode
+        ? (node.isRoot ? 6.4 : Math.max(2.3, 1.8 + intensity * 4.0))
+        : (node.isRoot ? 5.2 : 3.2);
+
       ctx.beginPath();
       ctx.arc(node.x, node.y, r, 0, Math.PI * 2);
-      ctx.fillStyle = node.isRoot ? '#4ecdc4' : 'rgba(230, 237, 247, 0.55)';
+      if (node.isRoot) {
+        ctx.fillStyle = '#4ecdc4';
+      } else if (isOvertoneMode) {
+        const alpha = Math.max(0.28, Math.min(0.95, 0.2 + intensity * 0.78));
+        ctx.fillStyle = `rgba(125, 211, 252, ${alpha.toFixed(3)})`;
+      } else {
+        ctx.fillStyle = 'rgba(230, 237, 247, 0.55)';
+      }
       ctx.fill();
 
       if (node.isRoot) {
-        const labelOffset = 14;
+        const labelOffset = 15;
         const lx = cx + Math.cos(node.angle) * (node.radius + labelOffset);
         const ly = cy + Math.sin(node.angle) * (node.radius + labelOffset);
         ctx.font = '600 10px ui-monospace, SFMono-Regular, Menlo, monospace';
         ctx.fillStyle = '#4ecdc4';
-        ctx.fillText(`${node.label}${node.octave}`, lx, ly);
-      } else if (showStepLabels && node.radius > minRadius + 24) {
+        const rootText = isOvertoneMode
+          ? `1·${formatCentsAsNote(node.absCents)}`
+          : `${node.label}${node.octave}`;
+        ctx.fillText(rootText, lx, ly);
+      } else if (showStepLabels && (isOvertoneMode || node.radius > minRadius + 20)) {
         const lx = cx + Math.cos(node.angle) * (node.radius + 11);
         const ly = cy + Math.sin(node.angle) * (node.radius + 11);
-        ctx.font = '500 9px ui-monospace, SFMono-Regular, Menlo, monospace';
-        ctx.fillStyle = 'rgba(147, 163, 186, 0.78)';
+        ctx.font = isOvertoneMode
+          ? `500 ${intensity > 0.55 ? 10 : 9}px ui-monospace, SFMono-Regular, Menlo, monospace`
+          : '500 9px ui-monospace, SFMono-Regular, Menlo, monospace';
+        ctx.fillStyle = isOvertoneMode
+          ? `rgba(230, 237, 247, ${Math.max(0.32, intensity * 0.92).toFixed(3)})`
+          : 'rgba(147, 163, 186, 0.78)';
         ctx.fillText(node.label, lx, ly);
       }
     }
@@ -343,7 +428,7 @@ export class SpiralCanvas {
     // Dezenter Zentrumshinweis
     ctx.font = '500 10px ui-monospace, SFMono-Regular, Menlo, monospace';
     ctx.fillStyle = 'rgba(147, 163, 186, 0.55)';
-    ctx.fillText('Radial → Mod', cx, cy);
+    ctx.fillText(isOvertoneMode ? 'Naturtöne' : 'Radial → Mod', cx, cy);
   }
 
   destroy() {

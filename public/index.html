@@ -115,6 +115,7 @@
                 <option value="17-tet">17-TET</option>
                 <option value="19-tet">19-TET</option>
                 <option value="24-tet">24-TET</option>
+                <option value="overtones">Naturtöne (Obertöne)</option>
               </select>
             </label>
 
@@ -123,8 +124,14 @@
               <select id="ctrl-radial-target">
                 <option value="filterCutoff" selected>Filter-Cutoff</option>
                 <option value="harmonics">Harmonics</option>
-                <option value="detune">Detune</option>
+                <option value="detune">Detune (Verstimmung)</option>
+                <option value="vibrato">Vibrato</option>
               </select>
+            </label>
+
+            <label class="field field-compact">
+              <span>Radial-Stärke: <strong id="radial-amount-value">50 %</strong></span>
+              <input id="ctrl-radial-amount" type="range" min="0" max="100" value="50" />
             </label>
 
             <label class="toggle">
@@ -132,8 +139,8 @@
               <span>Snap</span>
             </label>
 
-            <label class="field field-compact">
-              <span>Radius: <strong id="snap-radius-value">35¢</strong></span>
+            <label class="field field-compact" title="Fangradius in Cent um jeden Knoten (auch auf der Helix sichtbar)">
+              <span>Snap-Radius: <strong id="snap-radius-value">35¢</strong></span>
               <input id="ctrl-snap-radius" type="range" min="0" max="80" value="35" />
             </label>
 
@@ -141,12 +148,52 @@
               <input id="ctrl-trail-enabled" type="checkbox" checked />
               <span>Trail</span>
             </label>
+          </div>
 
-            <div class="octave-control" aria-label="Tastatur-Oktave">
-              <button type="button" class="btn btn-icon" id="btn-octave-down" aria-label="Oktave tiefer">−</button>
-              <span id="octave-label">Okt. 4</span>
-              <button type="button" class="btn btn-icon" id="btn-octave-up" aria-label="Oktave höher">+</button>
+          <div class="spiral-toolbar spiral-range-bar" aria-label="Helix-Bereich und Windungen">
+            <label class="field">
+              <span>Einheit</span>
+              <select id="ctrl-range-unit">
+                <option value="note" selected>Ton</option>
+                <option value="hz">Hz</option>
+              </select>
+            </label>
+
+            <label class="field" id="range-min-note-wrap">
+              <span>Tiefster Ton</span>
+              <select id="ctrl-min-note"></select>
+            </label>
+            <label class="field" id="range-max-note-wrap">
+              <span>Höchster Ton</span>
+              <select id="ctrl-max-note"></select>
+            </label>
+
+            <label class="field" id="range-min-hz-wrap" hidden>
+              <span>Min (Hz)</span>
+              <input id="ctrl-min-hz" type="number" min="32" max="4000" step="1" value="65.4" />
+            </label>
+            <label class="field" id="range-max-hz-wrap" hidden>
+              <span>Max (Hz)</span>
+              <input id="ctrl-max-hz" type="number" min="50" max="8000" step="1" value="1046.5" />
+            </label>
+
+            <div class="octave-control" aria-label="Anzahl Windungen (Oktaven)">
+              <button type="button" class="btn btn-icon" id="btn-turns-down" aria-label="Eine Drehung weniger">−</button>
+              <span id="turns-label">4.0 Dreh.</span>
+              <button type="button" class="btn btn-icon" id="btn-turns-up" aria-label="Eine Drehung mehr">+</button>
             </div>
+          </div>
+
+          <div class="spiral-toolbar overtone-bar" id="overtone-bar" hidden aria-label="Oberton-Einstellungen">
+            <label class="field">
+              <span>Grundton (f₀)</span>
+              <select id="ctrl-overtone-root"></select>
+            </label>
+            <label class="field field-compact">
+              <span>Naturtöne: <strong id="overtone-count-value">16</strong></span>
+              <input id="ctrl-overtone-count" type="range" min="4" max="32" value="16" />
+            </label>
+            <span class="modal-hint" id="overtone-info">f₀ = 65.4 Hz</span>
           </div>
 
           <div class="spiral-stage" id="spiral-stage">

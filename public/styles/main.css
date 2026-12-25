@@ -1034,3 +1034,23 @@ body.is-helix-fullscreen .spiral-hud {
   border: 1px solid var(--border);
   background: #000;
 }
+
+.spiral-range-bar {
+  padding: 0.55rem 0.85rem;
+}
+
+.overtone-bar {
+  padding: 0.55rem 0.85rem;
+  border-color: rgba(125, 211, 252, 0.42);
+  background: rgba(56, 189, 248, 0.08);
+  align-items: center;
+}
+
+body.is-helix-fullscreen .overtone-bar {
+  display: none !important;
+}
+
+.field input:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}

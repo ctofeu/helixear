@@ -1,4 +1,4 @@
-import { applySnap } from '../core/tuning.js';
+import { applyOvertoneSnap, applySnap } from '../core/tuning.js';
 import { computeDraggedCents, pointToSpiralHit } from '../ui/spiral-geometry.js';
 import { DoubleTapDetector } from './double-tap.js';
 
@@ -6,6 +6,7 @@ export class PointerController {
   constructor(canvas, {
     getLayout,
     getDivision,
+    getOvertoneNodes = null,
     getInputConfig,
     onVoiceStart,
     onVoiceMove,
@@ -15,6 +16,7 @@ export class PointerController {
     this.canvas = canvas;
     this.getLayout = getLayout;
     this.getDivision = getDivision;
+    this.getOvertoneNodes = getOvertoneNodes;
     this.getInputConfig = getInputConfig;
     this.onVoiceStart = onVoiceStart;
     this.onVoiceMove = onVoiceMove;
@@ -44,6 +46,21 @@ export class PointerController {
     };
   }
 
+  _snap(rawCents) {
+    const input = this.getInputConfig();
+    const overtoneNodes = this.getOvertoneNodes ? this.getOvertoneNodes() : null;
+    if (Array.isArray(overtoneNodes) && overtoneNodes.length > 0) {
+      return applyOvertoneSnap(rawCents, overtoneNodes, {
+        enabled: input.snapEnabled,
+        radiusCents: input.snapRadiusCents,
+      });
+    }
+    return applySnap(rawCents, this.getDivision(), {
+      enabled: input.snapEnabled,
+      radiusCents: input.snapRadiusCents,
+    });
+  }
+
   handlePointerDown(event) {
     event.preventDefault();
     try {
@@ -55,12 +72,7 @@ export class PointerController {
     const { x, y } = this._localCoords(event);
     const layout = this.getLayout();
     const hit = pointToSpiralHit(x, y, layout);
-    const input = this.getInputConfig();
-    const division = this.getDivision();
-    const snapResult = applySnap(hit.rawCents, division, {
-      enabled: input.snapEnabled,
-      radiusCents: input.snapRadiusCents,
-    });
+    const snapResult = this._snap(hit.rawCents);
 
     const voiceId = `ptr-${event.pointerId}`;
     this.activePointers.set(event.pointerId, {
@@ -117,12 +129,7 @@ export class PointerController {
     entry.prevRawAngle = hit.rawAngle;
     entry.prevRawCents = draggedRawCents;
 
-    const input = this.getInputConfig();
-    const division = this.getDivision();
-    const snapResult = applySnap(draggedRawCents, division, {
-      enabled: input.snapEnabled,
-      radiusCents: input.snapRadiusCents,
-    });
+    const snapResult = this._snap(draggedRawCents);
 
     this.onVoiceMove?.({
       voiceId: entry.voiceId,

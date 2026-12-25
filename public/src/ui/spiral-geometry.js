@@ -1,4 +1,8 @@
-import { CENTS_PER_OCTAVE, centsToSpiralAngle } from '../core/tuning.js';
+import {
+  CENTS_PER_OCTAVE,
+  buildOvertoneNodes,
+  centsToSpiralAngle,
+} from '../core/tuning.js';
 
 const TWO_PI = Math.PI * 2;
 const DEFAULT_START_ANGLE = -Math.PI / 2;
@@ -23,21 +27,30 @@ export function computeSpiralLayout({
   height,
   minOctave = 2,
   maxOctave = 6,
+  minCents = undefined,
+  maxCents = undefined,
   turnsPerOctave = 1,
   startAngleRad = DEFAULT_START_ANGLE,
 }) {
   const safeWidth = Math.max(120, Number(width) || 400);
   const safeHeight = Math.max(120, Number(height) || 400);
-  const safeMinOctave = Number.isFinite(minOctave) ? minOctave : 2;
-  const safeMaxOctave = Number.isFinite(maxOctave) ? Math.max(safeMinOctave + 1, maxOctave) : safeMinOctave + 4;
   const safeTurnsPerOctave = clamp(Number(turnsPerOctave) || 1, 0.25, 4);
+
+  const resolvedMinCents = Number.isFinite(minCents)
+    ? minCents
+    : (Number.isFinite(minOctave) ? minOctave : 2) * CENTS_PER_OCTAVE;
+  const fallbackMaxCents = (Number.isFinite(maxOctave) ? maxOctave : 6) * CENTS_PER_OCTAVE;
+  const rawMaxCents = Number.isFinite(maxCents) ? maxCents : fallbackMaxCents;
+  const resolvedMaxCents = Math.max(resolvedMinCents + 600, rawMaxCents);
+
+  const minTurnOffset = (resolvedMinCents / CENTS_PER_OCTAVE) * safeTurnsPerOctave;
+  const maxTurnOffset = (resolvedMaxCents / CENTS_PER_OCTAVE) * safeTurnsPerOctave;
+  const totalTurns = Math.max(0.25, maxTurnOffset - minTurnOffset);
 
   const cx = safeWidth / 2;
   const cy = safeHeight / 2;
   const maxRadius = Math.max(40, Math.min(safeWidth, safeHeight) * 0.43);
   const minRadius = maxRadius * 0.22;
-  const octaveSpan = Math.max(1, safeMaxOctave - safeMinOctave);
-  const totalTurns = octaveSpan * safeTurnsPerOctave;
   const turnSpacing = (maxRadius - minRadius) / totalTurns;
 
   return {
@@ -47,9 +60,13 @@ export function computeSpiralLayout({
     cy,
     minRadius,
     maxRadius,
-    minOctave: safeMinOctave,
-    maxOctave: safeMaxOctave,
-    octaveSpan,
+    minOctave: resolvedMinCents / CENTS_PER_OCTAVE,
+    maxOctave: resolvedMaxCents / CENTS_PER_OCTAVE,
+    minCents: resolvedMinCents,
+    maxCents: resolvedMaxCents,
+    minTurnOffset,
+    maxTurnOffset,
+    octaveSpan: (resolvedMaxCents - resolvedMinCents) / CENTS_PER_OCTAVE,
     turnsPerOctave: safeTurnsPerOctave,
     totalTurns,
     turnSpacing,
@@ -58,8 +75,7 @@ export function computeSpiralLayout({
 }
 
 export function centsToSpiralPoint(absCents, layout) {
-  const relativeOctaves = absCents / CENTS_PER_OCTAVE - layout.minOctave;
-  const turnProgress = relativeOctaves * layout.turnsPerOctave;
+  const turnProgress = ((absCents - layout.minCents) / CENTS_PER_OCTAVE) * layout.turnsPerOctave;
   const radius = layout.minRadius + turnProgress * layout.turnSpacing;
   const angle = centsToSpiralAngle(absCents, {
     turnsPerOctave: layout.turnsPerOctave,
@@ -84,11 +100,12 @@ export function pointToSpiralHit(x, y, layout) {
   const angleFromStart = TWO_PI - rawAngleFromStart < 1e-9 ? 0 : rawAngleFromStart;
   const fractionalTurn = angleFromStart / TWO_PI;
 
-  const continuousTurn = (dist - layout.minRadius) / layout.turnSpacing - fractionalTurn;
-  const maxTurnIndex = Math.max(0, Math.ceil(layout.totalTurns));
-  const turnIndex = clamp(Math.round(continuousTurn), 0, maxTurnIndex);
-  const exactTurns = clamp(turnIndex + fractionalTurn, 0, layout.totalTurns);
-  const rawCents = (layout.minOctave + exactTurns / layout.turnsPerOctave) * CENTS_PER_OCTAVE;
+  const continuousTurn = (dist - layout.minRadius) / layout.turnSpacing + layout.minTurnOffset - fractionalTurn;
+  const minTurnIdx = Math.floor(layout.minTurnOffset) - 1;
+  const maxTurnIdx = Math.ceil(layout.maxTurnOffset);
+  const turnIndex = clamp(Math.round(continuousTurn), minTurnIdx, maxTurnIdx);
+  const exactAbsTurn = clamp(turnIndex + fractionalTurn, layout.minTurnOffset, layout.maxTurnOffset);
+  const rawCents = (exactAbsTurn / layout.turnsPerOctave) * CENTS_PER_OCTAVE;
 
   const radialSpan = Math.max(1, layout.maxRadius - layout.minRadius);
   const radialNorm = clamp((dist - layout.minRadius) / radialSpan, 0, 1);
@@ -107,27 +124,41 @@ export function computeDraggedCents({ prevRawAngle, nextRawAngle, prevRawCents, 
   const deltaAngle = normalizeAngleDelta(nextRawAngle - prevRawAngle);
   const deltaTurns = deltaAngle / TWO_PI;
   const deltaCents = (deltaTurns / layout.turnsPerOctave) * CENTS_PER_OCTAVE;
-  const minCents = layout.minOctave * CENTS_PER_OCTAVE;
-  const maxCents = layout.maxOctave * CENTS_PER_OCTAVE;
-  return clamp(prevRawCents + deltaCents, minCents, maxCents);
+  return clamp(prevRawCents + deltaCents, layout.minCents, layout.maxCents);
 }
 
-export function buildSpiralNodes(division, layout) {
+export function buildSpiralNodes(division, layout, overtoneConfig = null) {
+  if (overtoneConfig?.enabled) {
+    const partials = buildOvertoneNodes({
+      rootCents: overtoneConfig.rootCents,
+      count: overtoneConfig.count,
+      minCents: layout.minCents,
+      maxCents: layout.maxCents,
+    });
+    return partials.map((entry) => {
+      const pt = centsToSpiralPoint(entry.absCents, layout);
+      return {
+        ...entry,
+        x: pt.x,
+        y: pt.y,
+        radius: pt.radius,
+        angle: pt.angle,
+      };
+    });
+  }
+
   const nodes = [];
   if (!division || !Array.isArray(division.cents) || division.cents.length === 0) {
     return nodes;
   }
 
-  const startOctave = Math.floor(layout.minOctave);
-  const endOctave = Math.ceil(layout.maxOctave);
+  const startOctave = Math.floor(layout.minCents / CENTS_PER_OCTAVE) - 1;
+  const endOctave = Math.ceil(layout.maxCents / CENTS_PER_OCTAVE) + 1;
 
   for (let octave = startOctave; octave <= endOctave; octave += 1) {
     for (let stepIndex = 0; stepIndex < division.cents.length; stepIndex += 1) {
       const absCents = octave * CENTS_PER_OCTAVE + division.cents[stepIndex];
-      if (absCents < layout.minOctave * CENTS_PER_OCTAVE - 1e-6) {
-        continue;
-      }
-      if (absCents > layout.maxOctave * CENTS_PER_OCTAVE + 1e-6) {
+      if (absCents < layout.minCents - 1e-6 || absCents > layout.maxCents + 1e-6) {
         continue;
       }
 
@@ -138,6 +169,7 @@ export function buildSpiralNodes(division, layout) {
         stepIndex,
         label: division.labels?.[stepIndex] ?? `${stepIndex}`,
         isRoot: stepIndex === 0,
+        intensity: 1,
         x: pt.x,
         y: pt.y,
         radius: pt.radius,

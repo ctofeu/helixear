@@ -19,6 +19,7 @@ function cloneStateSnapshot(state) {
     },
     input: {
       radialTarget: state.input?.radialTarget ?? 'filterCutoff',
+      radialAmount: state.input?.radialAmount ?? 0.5,
     },
     synth: {
       audio: {
@@ -163,6 +164,7 @@ export class SynthEngine {
       const profile = resolveEffectiveProfile(this.state.synth, voice.role);
       voice.updateProfile(profile, {
         radialTarget: this.state.input.radialTarget,
+        radialAmount: this.state.input.radialAmount,
         tuning: this.state.tuning,
         now,
       });
@@ -189,6 +191,7 @@ export class SynthEngine {
       absCents,
       radialNorm,
       radialTarget: this.state.input.radialTarget,
+      radialAmount: this.state.input.radialAmount,
       profile,
       tuning: this.state.tuning,
       startTime: now,

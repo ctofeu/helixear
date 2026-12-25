@@ -1,6 +1,7 @@
 export const DEFAULT_A4_HZ = 440;
 export const CENTS_PER_OCTAVE = 1200;
 export const A4_ABS_CENTS = 5700; // C0 = 0, C4 = 4800, A4 = 5700
+export const OVERTONE_DIVISION_ID = 'overtones';
 
 export const NOTE_NAMES_12 = Object.freeze([
   'C',
@@ -145,4 +146,87 @@ export function centsToSpiralAngle(absCents, { turnsPerOctave = 1, startAngleRad
 export function spiralAngleToCents(unwrappedAngleRad, { turnsPerOctave = 1, startAngleRad = -Math.PI / 2 } = {}) {
   const turns = (unwrappedAngleRad - startAngleRad) / (Math.PI * 2);
   return (turns / turnsPerOctave) * CENTS_PER_OCTAVE;
+}
+
+export function formatCentsAsNote(absCents) {
+  if (!Number.isFinite(absCents)) {
+    return '—';
+  }
+  const nearestSemitone = Math.round(absCents / 100);
+  const delta = absCents - nearestSemitone * 100;
+  const octave = Math.floor(nearestSemitone / 12);
+  const noteIdx = ((nearestSemitone % 12) + 12) % 12;
+  const base = `${NOTE_NAMES_12[noteIdx]}${octave}`;
+  if (Math.abs(delta) < 1) {
+    return base;
+  }
+  return `${base}${delta > 0 ? '+' : ''}${Math.round(delta)}¢`;
+}
+
+export function buildOvertoneNodes({
+  rootCents = 2400,
+  count = 16,
+  minCents = 2400,
+  maxCents = 7200,
+} = {}) {
+  const safeCount = Math.max(1, Math.min(64, Math.round(Number(count) || 16)));
+  const safeRoot = Number.isFinite(rootCents) ? rootCents : 2400;
+  const safeMin = Number.isFinite(minCents) ? minCents : safeRoot;
+  const safeMax = Number.isFinite(maxCents) ? maxCents : safeRoot + 4800;
+
+  const nodes = [];
+  for (let partial = 1; partial <= safeCount; partial += 1) {
+    const absCents = safeRoot + CENTS_PER_OCTAVE * Math.log2(partial);
+    if (absCents < safeMin - 1e-6 || absCents > safeMax + 1e-6) {
+      continue;
+    }
+    const octave = Math.floor(absCents / CENTS_PER_OCTAVE);
+    const intensity = Math.pow(1 / partial, 0.38);
+    nodes.push({
+      partial,
+      absCents,
+      nodeCents: absCents,
+      octave,
+      stepIndex: partial - 1,
+      label: String(partial),
+      isRoot: partial === 1,
+      intensity,
+    });
+  }
+  return nodes;
+}
+
+export function findNearestOvertoneNode(absCents, overtoneNodes = []) {
+  if (!Array.isArray(overtoneNodes) || overtoneNodes.length === 0) {
+    return findNearestNode(absCents, PRESET_DIVISIONS['12-tet']);
+  }
+
+  let best = null;
+  for (const node of overtoneNodes) {
+    const deltaCents = absCents - node.absCents;
+    if (best === null || Math.abs(deltaCents) < Math.abs(best.deltaCents)) {
+      best = {
+        nodeCents: node.absCents,
+        octave: node.octave,
+        stepIndex: node.stepIndex,
+        partial: node.partial,
+        label: `#${node.partial}`,
+        deltaCents,
+      };
+    }
+  }
+  return best;
+}
+
+export function applyOvertoneSnap(absCents, overtoneNodes, { enabled = true, radiusCents = 35 } = {}) {
+  const nearest = findNearestOvertoneNode(absCents, overtoneNodes);
+  const clampedRadius = Math.max(0, Number(radiusCents) || 0);
+  const snapped = Boolean(enabled) && Math.abs(nearest.deltaCents) <= clampedRadius;
+
+  return {
+    snapped,
+    outputCents: snapped ? nearest.nodeCents : absCents,
+    rawCents: absCents,
+    nearest,
+  };
 }

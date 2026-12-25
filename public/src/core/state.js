@@ -8,7 +8,8 @@ const LAYOUT_MODES = new Set(['split', 'tabs', 'popout']);
 const ACTIVE_TABS = new Set(['spiral', 'dsp']);
 const TRAINING_MODES = new Set(['free', 'absolute', 'relative', 'sequence', 'interval', 'chord']);
 const RETRY_BEHAVIORS = new Set(['reveal', 'repeat', 'adaptive']);
-const RADIAL_TARGETS = new Set(['filterCutoff', 'harmonics', 'detune']);
+const RADIAL_TARGETS = new Set(['filterCutoff', 'harmonics', 'detune', 'vibrato']);
+const RANGE_UNITS = new Set(['note', 'hz']);
 const WAVEFORMS = new Set(['sine', 'triangle', 'sawtooth', 'square']);
 const FILTER_TYPES = new Set(['lowpass', 'bandpass', 'highpass']);
 
@@ -60,12 +61,18 @@ export function createDefaultState() {
       microOffsetCents: 0,
       divisionId: '12-tet',
       turnsPerOctave: 1,
+      minCents: 2400, // C2
+      maxCents: 7200, // C6
+      rangeUnit: 'note',
+      overtoneRootCents: 2400, // C2
+      overtoneCount: 16,
       customDivisions: [],
     },
     input: {
       snapEnabled: true,
       snapRadiusCents: 35,
       radialTarget: 'filterCutoff',
+      radialAmount: 0.5,
       showSpiralTrail: true,
       trailDurationMs: 1800,
       showCentOffsetOnSpiral: true,
@@ -176,6 +183,9 @@ export function migrateState(raw) {
 
   const latencyChoices = new Set(['interactive', 'balanced', 'playback']);
 
+  const minCents = clamp(tuning.minCents, 1200, 8400, defaults.tuning.minCents);
+  const maxCents = clamp(tuning.maxCents, minCents + 600, 9600, Math.max(minCents + 600, defaults.tuning.maxCents));
+
   return {
     layout: {
       mode: pickEnum(layout.mode, LAYOUT_MODES, defaults.layout.mode),
@@ -188,12 +198,18 @@ export function migrateState(raw) {
         ? tuning.divisionId.trim()
         : defaults.tuning.divisionId,
       turnsPerOctave: clamp(tuning.turnsPerOctave, 0.25, 4, defaults.tuning.turnsPerOctave),
+      minCents,
+      maxCents,
+      rangeUnit: pickEnum(tuning.rangeUnit, RANGE_UNITS, defaults.tuning.rangeUnit),
+      overtoneRootCents: clamp(tuning.overtoneRootCents, 1200, 7200, defaults.tuning.overtoneRootCents),
+      overtoneCount: Math.round(clamp(tuning.overtoneCount, 4, 32, defaults.tuning.overtoneCount)),
       customDivisions: normalizeCustomDivisions(tuning.customDivisions),
     },
     input: {
       snapEnabled: typeof input.snapEnabled === 'boolean' ? input.snapEnabled : defaults.input.snapEnabled,
       snapRadiusCents: clamp(input.snapRadiusCents, 0, 200, defaults.input.snapRadiusCents),
       radialTarget: pickEnum(input.radialTarget, RADIAL_TARGETS, defaults.input.radialTarget),
+      radialAmount: clamp(input.radialAmount, 0, 1, defaults.input.radialAmount),
       showSpiralTrail: typeof input.showSpiralTrail === 'boolean' ? input.showSpiralTrail : defaults.input.showSpiralTrail,
       trailDurationMs: Math.round(clamp(input.trailDurationMs, 0, 10000, defaults.input.trailDurationMs)),
       showCentOffsetOnSpiral: typeof input.showCentOffsetOnSpiral === 'boolean'
