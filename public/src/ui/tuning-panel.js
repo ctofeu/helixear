@@ -1,6 +1,7 @@
 import { OVERTONE_DIVISION_ID, PRESET_DIVISIONS } from '../core/tuning.js';
 import { SCALA_EXAMPLES, parseScalaKbm, parseScalaScl } from '../core/scala-parser.js';
 import { parseCustomDivisionInput } from '../storage/persistence.js';
+import { resolveHelixConfigs } from './spiral-geometry.js';
 
 const PRESET_TEMPLATES = {
   '31-tet': {
@@ -26,12 +27,45 @@ const PRESET_TEMPLATES = {
   },
 };
 
+const INTERVAL_OFFSET_OPTIONS = Object.freeze([
+  { label: '−1 Oktave (−1200¢)', cents: -1200 },
+  { label: '−Quinte (−700¢)', cents: -700 },
+  { label: '−Quarte (−500¢)', cents: -500 },
+  { label: '−Große Terz (−400¢)', cents: -400 },
+  { label: '−Kleine Terz (−300¢)', cents: -300 },
+  { label: '−Ganzton (−200¢)', cents: -200 },
+  { label: '−Halbton (−100¢)', cents: -100 },
+  { label: '+Viertelton (+50¢)', cents: 50 },
+  { label: '+Kleine Sekunde (+100¢)', cents: 100 },
+  { label: '+Große Sekunde (+200¢)', cents: 200 },
+  { label: '+Kleine Terz (+300¢)', cents: 300 },
+  { label: '+Große Terz (+400¢)', cents: 400 },
+  { label: '+Reine Quarte (+500¢)', cents: 500 },
+  { label: '+Tritonus (+600¢)', cents: 600 },
+  { label: '+Reine Quinte (+700¢)', cents: 700 },
+  { label: '+Kleine Sexte (+800¢)', cents: 800 },
+  { label: '+Große Sexte (+900¢)', cents: 900 },
+  { label: '+Kleine Septime (+1000¢)', cents: 1000 },
+  { label: '+Große Septime (+1100¢)', cents: 1100 },
+  { label: '+1 Oktave (+1200¢)', cents: 1200 },
+]);
+
+function formatClockHint(deg) {
+  const norm = ((Math.round(Number(deg) || 0) % 360) + 360) % 360;
+  if (norm === 0) return '0° (12 Uhr)';
+  if (norm === 90) return '90° (3 Uhr)';
+  if (norm === 180) return '180° (6 Uhr)';
+  if (norm === 270) return '270° (9 Uhr)';
+  return `${norm}°`;
+}
+
 export class TuningPanel {
   constructor(root, state, {
     onSaveCustomDivision,
     onActivateDivision,
     onDeleteCustomDivision,
     onApplyKbm = null,
+    onHelicesChange = null,
   }) {
     this.root = root;
     this.state = state;
@@ -39,10 +73,15 @@ export class TuningPanel {
     this.onActivateDivision = onActivateDivision;
     this.onDeleteCustomDivision = onDeleteCustomDivision;
     this.onApplyKbm = onApplyKbm;
+    this.onHelicesChange = onHelicesChange;
 
     this.els = {
       notice: root.querySelector('#tuning-tab-notice'),
       divisionSelect: root.querySelector('#ctrl-tuning-division'),
+      startAngle: root.querySelector('#ctrl-start-angle'),
+      startAngleVal: root.querySelector('#val-start-angle'),
+      btnAddHelix: root.querySelector('#btn-add-helix'),
+      helixList: root.querySelector('#helix-list'),
       divName: root.querySelector('#div-name'),
       divKind: root.querySelector('#div-kind'),
       divEdoRow: root.querySelector('#div-edo-row'),
@@ -96,6 +135,31 @@ export class TuningPanel {
       if (nextId) {
         this.onActivateDivision?.(nextId);
       }
+    });
+
+    this.els.startAngle?.addEventListener('input', () => {
+      const deg = ((Number(this.els.startAngle.value) % 360) + 360) % 360;
+      this.state.tuning.startAngleDeg = deg;
+      if (this.els.startAngleVal) {
+        this.els.startAngleVal.textContent = formatClockHint(deg);
+      }
+      this.onHelicesChange?.(this.state);
+    });
+
+    this.els.btnAddHelix?.addEventListener('click', () => {
+      const list = Array.isArray(this.state.tuning.extraHelices) ? this.state.tuning.extraHelices.slice() : [];
+      if (list.length >= 5) {
+        return;
+      }
+      list.push({
+        id: `h-${Date.now()}-${list.length + 1}`,
+        offsetMode: 'interval',
+        offsetCents: 700,
+        customAngleDeg: null,
+      });
+      this.state.tuning.extraHelices = list;
+      this._renderHelixList();
+      this.onHelicesChange?.(this.state);
     });
 
     this.els.divKind?.addEventListener('change', () => this._toggleKindRows());
@@ -255,6 +319,181 @@ export class TuningPanel {
     selectEl.value = this.state.tuning.divisionId;
   }
 
+  _renderHelixList() {
+    const listEl = this.els.helixList;
+    if (!listEl) {
+      return;
+    }
+
+    const extras = Array.isArray(this.state.tuning.extraHelices) ? this.state.tuning.extraHelices : [];
+    if (this.els.btnAddHelix) {
+      this.els.btnAddHelix.disabled = extras.length >= 5;
+    }
+
+    listEl.replaceChildren();
+    if (extras.length === 0) {
+      const empty = document.createElement('li');
+      empty.className = 'empty-note';
+      empty.textContent = 'Aktuell nur 1 Helix aktiv.';
+      listEl.appendChild(empty);
+      return;
+    }
+
+    const configs = resolveHelixConfigs(this.state.tuning);
+    for (let i = 0; i < extras.length; i += 1) {
+      const item = extras[i];
+      const cfg = configs[i + 1];
+
+      const li = document.createElement('li');
+      li.className = 'helix-row';
+
+      const head = document.createElement('div');
+      head.className = 'helix-row-head';
+
+      const title = document.createElement('div');
+      title.className = 'helix-title';
+      const swatch = document.createElement('span');
+      swatch.className = 'helix-swatch';
+      swatch.style.backgroundColor = cfg.color;
+      const name = document.createElement('strong');
+      name.textContent = `Helix ${i + 2}`;
+      const badge = document.createElement('span');
+      badge.className = 'pill';
+      const cumSign = cfg.cumulativeOffsetCents >= 0 ? '+' : '';
+      badge.textContent = `Σ ${cumSign}${Math.round(cfg.cumulativeOffsetCents)}¢`;
+      title.append(swatch, name, badge);
+
+      const removeBtn = document.createElement('button');
+      removeBtn.type = 'button';
+      removeBtn.className = 'btn btn-compact btn-danger';
+      removeBtn.textContent = '✕';
+      removeBtn.setAttribute('aria-label', `Helix ${i + 2} entfernen`);
+      removeBtn.addEventListener('click', () => {
+        this.state.tuning.extraHelices.splice(i, 1);
+        this._renderHelixList();
+        this.onHelicesChange?.(this.state);
+      });
+
+      head.append(title, removeBtn);
+
+      const controls = document.createElement('div');
+      controls.className = 'helix-row-controls';
+
+      const modeLabel = document.createElement('label');
+      modeLabel.className = 'field';
+      const modeSpan = document.createElement('span');
+      modeSpan.textContent = 'Abstand';
+      const modeSelect = document.createElement('select');
+      for (const [val, txt] of [['interval', 'Intervall'], ['cents', 'Cent']]) {
+        const opt = document.createElement('option');
+        opt.value = val;
+        opt.textContent = txt;
+        modeSelect.appendChild(opt);
+      }
+      modeSelect.value = item.offsetMode === 'cents' ? 'cents' : 'interval';
+      modeSelect.addEventListener('change', () => {
+        item.offsetMode = modeSelect.value;
+        this._renderHelixList();
+        this.onHelicesChange?.(this.state);
+      });
+      modeLabel.append(modeSpan, modeSelect);
+      controls.appendChild(modeLabel);
+
+      if (item.offsetMode === 'cents') {
+        const centsLabel = document.createElement('label');
+        centsLabel.className = 'field';
+        const centsSpan = document.createElement('span');
+        centsSpan.textContent = 'Cent zur vorh.';
+        const centsInput = document.createElement('input');
+        centsInput.type = 'number';
+        centsInput.min = '-2400';
+        centsInput.max = '2400';
+        centsInput.step = '1';
+        centsInput.value = String(item.offsetCents);
+        centsInput.addEventListener('change', () => {
+          const val = Number(centsInput.value);
+          if (Number.isFinite(val)) {
+            item.offsetCents = Math.round(Math.min(2400, Math.max(-2400, val)));
+            this._renderHelixList();
+            this.onHelicesChange?.(this.state);
+          }
+        });
+        centsLabel.append(centsSpan, centsInput);
+        controls.appendChild(centsLabel);
+      } else {
+        const ivLabel = document.createElement('label');
+        ivLabel.className = 'field';
+        const ivSpan = document.createElement('span');
+        ivSpan.textContent = 'Intervall zur vorh.';
+        const ivSelect = document.createElement('select');
+        let matched = false;
+        for (const optDef of INTERVAL_OFFSET_OPTIONS) {
+          const opt = document.createElement('option');
+          opt.value = String(optDef.cents);
+          opt.textContent = optDef.label;
+          if (Math.abs(item.offsetCents - optDef.cents) < 0.5) {
+            matched = true;
+          }
+          ivSelect.appendChild(opt);
+        }
+        if (!matched) {
+          const customOpt = document.createElement('option');
+          customOpt.value = String(item.offsetCents);
+          customOpt.textContent = `${item.offsetCents >= 0 ? '+' : ''}${Math.round(item.offsetCents)}¢ (eigen)`;
+          ivSelect.appendChild(customOpt);
+        }
+        ivSelect.value = String(item.offsetCents);
+        ivSelect.addEventListener('change', () => {
+          item.offsetCents = Number(ivSelect.value);
+          this._renderHelixList();
+          this.onHelicesChange?.(this.state);
+        });
+        ivLabel.append(ivSpan, ivSelect);
+        controls.appendChild(ivLabel);
+      }
+
+      const angleLabel = document.createElement('label');
+      angleLabel.className = 'field';
+      const angleSpan = document.createElement('span');
+      angleSpan.textContent = cfg.isCustomAngle
+        ? `Winkel (${Math.round(cfg.startAngleDeg)}°)`
+        : `Winkel (Auto ${Math.round(cfg.autoAngleDeg)}°)`;
+      const angleInput = document.createElement('input');
+      angleInput.type = 'number';
+      angleInput.min = '0';
+      angleInput.max = '360';
+      angleInput.step = '1';
+      angleInput.value = String(Math.round(cfg.startAngleDeg));
+      angleInput.addEventListener('change', () => {
+        const val = Number(angleInput.value);
+        if (Number.isFinite(val)) {
+          item.customAngleDeg = ((val % 360) + 360) % 360;
+          this._renderHelixList();
+          this.onHelicesChange?.(this.state);
+        }
+      });
+      angleLabel.append(angleSpan, angleInput);
+      controls.appendChild(angleLabel);
+
+      if (cfg.isCustomAngle) {
+        const autoBtn = document.createElement('button');
+        autoBtn.type = 'button';
+        autoBtn.className = 'btn btn-compact';
+        autoBtn.textContent = 'Auto';
+        autoBtn.title = `Zurück auf gleichverteilten Winkel (${Math.round(cfg.autoAngleDeg)}°)`;
+        autoBtn.addEventListener('click', () => {
+          item.customAngleDeg = null;
+          this._renderHelixList();
+          this.onHelicesChange?.(this.state);
+        });
+        controls.appendChild(autoBtn);
+      }
+
+      li.append(head, controls);
+      listEl.appendChild(li);
+    }
+  }
+
   _renderCustomDivisions() {
     const list = this.els.customList;
     if (!list) {
@@ -313,7 +552,14 @@ export class TuningPanel {
 
   syncFromState(nextState) {
     this.state = nextState;
+    if (this.els.startAngle) {
+      this.els.startAngle.value = String(Math.round(this.state.tuning.startAngleDeg ?? 0));
+    }
+    if (this.els.startAngleVal) {
+      this.els.startAngleVal.textContent = formatClockHint(this.state.tuning.startAngleDeg ?? 0);
+    }
     this._populateDivisionSelect();
+    this._renderHelixList();
     this._renderCustomDivisions();
   }
 }

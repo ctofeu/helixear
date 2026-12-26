@@ -166,6 +166,13 @@
               <span id="turns-label">4.0 Dreh.</span>
               <button type="button" class="btn btn-icon" id="btn-turns-up" aria-label="Eine Drehung mehr">+</button>
             </div>
+
+            <label class="field" title="Startwinkel von Helix 1 in Grad (0° = 12 Uhr)">
+              <span>Start (°)</span>
+              <input id="ctrl-start-angle-quick" type="number" min="0" max="360" step="5" value="0" />
+            </label>
+
+            <button type="button" class="btn btn-compact" id="btn-open-helices" title="Weitere Helixen &amp; Startwinkel konfigurieren">Helixen (1)</button>
           </div>
 
           <div class="spiral-toolbar overtone-bar" id="overtone-bar" hidden aria-label="Oberton-Einstellungen">
@@ -689,6 +696,22 @@
                 <input id="ctrl-micro-offset" type="range" min="-50" max="50" value="0" />
               </label>
             </div>
+          </fieldset>
+
+          <fieldset class="dsp-group">
+            <legend>Helix-Startwinkel &amp; Mehrfach-Helixen</legend>
+            <div class="param-row">
+              <label class="field field-grow">
+                <span>Startpunkt Helix 1: <strong id="val-start-angle">0° (12 Uhr)</strong></span>
+                <input id="ctrl-start-angle" type="range" min="0" max="360" step="1" value="0" />
+              </label>
+              <button type="button" class="btn btn-primary btn-compact" id="btn-add-helix">+ Helix hinzufügen</button>
+            </div>
+            <p class="modal-hint">
+              Weitere Helixen werden im Cent- oder Intervallabstand zur jeweils vorhergehenden Helix angelegt.
+              Ihre Startwinkel sind standardmäßig gleichverteilt und lassen sich individuell überschreiben.
+            </p>
+            <ul class="item-list" id="helix-list"></ul>
           </fieldset>
 
           <fieldset class="dsp-group">

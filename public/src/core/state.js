@@ -14,6 +14,7 @@ const INTERVAL_PLAYBACKS = new Set(['sequential', 'simultaneous']);
 const CHORD_PLAYBACKS = new Set(['simultaneous', 'arpeggio']);
 const RADIAL_TARGETS = new Set(['filterCutoff', 'harmonics', 'vibrato', 'vibratoRate', 'volume']);
 const RANGE_UNITS = new Set(['note', 'hz']);
+const OFFSET_MODES = new Set(['interval', 'cents']);
 const WAVEFORMS = new Set(['sine', 'triangle', 'sawtooth', 'square']);
 const SOURCE_TYPES = new Set(['osc', 'sample']);
 const SAMPLE_IDS = new Set(['piano', 'strings', 'marimba', 'nylon', 'custom']);
@@ -70,6 +71,8 @@ export function createDefaultState() {
       microOffsetCents: 0,
       divisionId: '12-tet',
       turnsPerOctave: 1,
+      startAngleDeg: 0,
+      extraHelices: [],
       minCents: 2400, // C2
       maxCents: 7200, // C6
       rangeUnit: 'note',
@@ -250,6 +253,27 @@ export function migrateState(raw) {
 
   const minCents = clamp(tuning.minCents, 1200, 8400, defaults.tuning.minCents);
   const maxCents = clamp(tuning.maxCents, minCents + 600, 9600, Math.max(minCents + 600, defaults.tuning.maxCents));
+  const normalizeAngleDeg = (value, fallback = 0) => {
+    const num = Number(value);
+    if (!Number.isFinite(num)) {
+      return fallback;
+    }
+    return ((num % 360) + 360) % 360;
+  };
+  const startAngleDeg = normalizeAngleDeg(tuning.startAngleDeg, defaults.tuning.startAngleDeg);
+  const extraHelices = Array.isArray(tuning.extraHelices)
+    ? tuning.extraHelices.slice(0, 5).map((item, idx) => {
+      const src = item && typeof item === 'object' ? item : {};
+      const hasCustom = src.customAngleDeg !== null && src.customAngleDeg !== undefined && src.customAngleDeg !== '';
+      const customNum = hasCustom ? Number(src.customAngleDeg) : Number.NaN;
+      return {
+        id: typeof src.id === 'string' && src.id.trim() ? src.id.trim() : `h${idx + 1}`,
+        offsetMode: pickEnum(src.offsetMode, OFFSET_MODES, 'interval'),
+        offsetCents: Math.round(clamp(src.offsetCents, -2400, 2400, 700)),
+        customAngleDeg: Number.isFinite(customNum) ? normalizeAngleDeg(customNum, 0) : null,
+      };
+    })
+    : [];
   const overtoneMinPartial = Math.round(clamp(tuning.overtoneMinPartial, 1, 1024, defaults.tuning.overtoneMinPartial));
   const rawOvertoneMax = tuning.overtoneMaxPartial !== undefined
     ? tuning.overtoneMaxPartial
@@ -269,6 +293,8 @@ export function migrateState(raw) {
         ? tuning.divisionId.trim()
         : defaults.tuning.divisionId,
       turnsPerOctave: clamp(tuning.turnsPerOctave, 0.25, 4, defaults.tuning.turnsPerOctave),
+      startAngleDeg,
+      extraHelices,
       minCents,
       maxCents,
       rangeUnit: pickEnum(tuning.rangeUnit, RANGE_UNITS, defaults.tuning.rangeUnit),

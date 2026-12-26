@@ -16,6 +16,8 @@ test('createDefaultState liefert gültige V1-Defaults gemäß SPECS.md', () => {
   assert.equal(state.tuning.a4Hz, 440);
   assert.equal(state.tuning.divisionId, '12-tet');
   assert.equal(state.tuning.turnsPerOctave, 1);
+  assert.equal(state.tuning.startAngleDeg, 0);
+  assert.deepEqual(state.tuning.extraHelices, []);
   assert.equal(state.training.neutralityCents, 100);
   assert.equal(state.training.maxRetriesPerStep, 1);
   assert.equal(state.training.retryExhaustedBehavior, 'reveal');
@@ -111,6 +113,30 @@ test('migrateState klemmt Grenzwerte und bereinigt ungültige Enums', () => {
   assert.equal(migrateState({ input: { radialTarget: 'volume' } }).input.radialTarget, 'volume');
   assert.equal(migrateState({ input: { showPitchScope: false } }).input.showPitchScope, false);
   assert.equal(migrateState({ input: { showOscilloscope: false } }).input.showOscilloscope, false);
+
+  const helixMigrated = migrateState({
+    tuning: {
+      startAngleDeg: -45,
+      extraHelices: [
+        { id: 'h1', offsetMode: 'cents', offsetCents: 350, customAngleDeg: 405 },
+        { id: 'h2', offsetMode: 'invalid', offsetCents: 9999, customAngleDeg: null },
+      ],
+    },
+  });
+  assert.equal(helixMigrated.tuning.startAngleDeg, 315);
+  assert.equal(helixMigrated.tuning.extraHelices.length, 2);
+  assert.deepEqual(helixMigrated.tuning.extraHelices[0], {
+    id: 'h1',
+    offsetMode: 'cents',
+    offsetCents: 350,
+    customAngleDeg: 45,
+  });
+  assert.deepEqual(helixMigrated.tuning.extraHelices[1], {
+    id: 'h2',
+    offsetMode: 'interval',
+    offsetCents: 2400,
+    customAngleDeg: null,
+  });
 
   // Migration und Clamping neuer Trainings-Parameter
   const trainingMigrated = migrateState({

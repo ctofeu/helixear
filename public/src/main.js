@@ -214,6 +214,8 @@ function initApp() {
   const btnTurnsDown = document.getElementById('btn-turns-down');
   const btnTurnsUp = document.getElementById('btn-turns-up');
   const turnsLabel = document.getElementById('turns-label');
+  const ctrlStartAngleQuick = document.getElementById('ctrl-start-angle-quick');
+  const btnOpenHelices = document.getElementById('btn-open-helices');
 
   const overtoneBar = document.getElementById('overtone-bar');
   const ctrlOvertoneRoot = document.getElementById('ctrl-overtone-root');
@@ -633,6 +635,13 @@ function initApp() {
     if (turnsLabel) {
       const turns = ((state.tuning.maxCents - state.tuning.minCents) / 1200) * state.tuning.turnsPerOctave;
       turnsLabel.textContent = `${turns.toFixed(1)} Dreh.`;
+    }
+    if (ctrlStartAngleQuick && document.activeElement !== ctrlStartAngleQuick) {
+      ctrlStartAngleQuick.value = String(Math.round(state.tuning.startAngleDeg ?? 0));
+    }
+    if (btnOpenHelices) {
+      const count = 1 + (Array.isArray(state.tuning.extraHelices) ? state.tuning.extraHelices.length : 0);
+      btnOpenHelices.textContent = `Helixen (${count})`;
     }
 
     if (overtoneBar) {
@@ -1072,6 +1081,9 @@ function initApp() {
           syncAll({ broadcast: true, persist: true, immediatePersist: true });
         }
       },
+      onHelicesChange: () => {
+        syncAll({ broadcast: true, persist: true });
+      },
     });
   }
 
@@ -1385,6 +1397,7 @@ function initApp() {
   const pointerCtrl = spiralCanvasEl
     ? new PointerController(spiralCanvasEl, {
       getLayout: () => spiral.getLayout(),
+      getLayouts: () => spiral.getLayouts(),
       getDivision: () => getActiveDivision(state),
       getOvertoneNodes: () => getActiveOvertoneNodes(state),
       getInputConfig: () => state.input,
@@ -1606,6 +1619,16 @@ function initApp() {
   btnTurnsUp?.addEventListener('click', () => {
     state.tuning.maxCents = Math.min(9600, state.tuning.maxCents + 1200);
     syncAll({ broadcast: true, persist: true });
+  });
+  ctrlStartAngleQuick?.addEventListener('change', () => {
+    const val = Number(ctrlStartAngleQuick.value);
+    if (Number.isFinite(val)) {
+      state.tuning.startAngleDeg = ((val % 360) + 360) % 360;
+      syncAll({ broadcast: true, persist: true });
+    }
+  });
+  btnOpenHelices?.addEventListener('click', () => {
+    layoutManager.setSideTab('tuning', { emit: true, revealSide: true });
   });
 
   // Oberton-Steuerung (unbeschränkt Von–Bis + asymmetrischer Bend-Ratio)

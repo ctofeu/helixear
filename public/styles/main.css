@@ -523,6 +523,50 @@ body {
   height: 100%;
 }
 
+/* Multi-Helix Konfiguration */
+.helix-row {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding: 0.55rem 0.7rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: rgba(12, 16, 23, 0.72);
+  font-size: 0.78rem;
+}
+
+.helix-row-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.helix-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.helix-swatch {
+  width: 0.75rem;
+  height: 0.75rem;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  flex-shrink: 0;
+}
+
+.helix-row-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.5rem 0.65rem;
+}
+
+.helix-row-controls input[type="number"] {
+  width: 78px;
+}
+
 .audition-bar {
   display: flex;
   flex-direction: column;
