@@ -17,10 +17,14 @@ function cloneStateSnapshot(state) {
     tuning: {
       a4Hz: state.tuning?.a4Hz ?? 440,
       microOffsetCents: state.tuning?.microOffsetCents ?? 0,
+      turnsPerOctave: state.tuning?.turnsPerOctave ?? 1,
     },
     input: {
       radialTarget: state.input?.radialTarget ?? 'filterCutoff',
       radialAmount: state.input?.radialAmount ?? 0.5,
+      expressionPads: Array.isArray(state.input?.expressionPads)
+        ? state.input.expressionPads.map((p) => ({ ...p }))
+        : [],
     },
     synth: {
       audio: {
@@ -281,14 +285,29 @@ export class SynthEngine {
     this._applyLimiterRouting(this.state.synth.audio.limiterEnabled);
     this._updateAutoGain();
 
+    const armPitchSpanCents = 1200 / clampNumber(this.state.tuning.turnsPerOctave, 0.25, 4, 1);
     for (const voice of this.activeVoices.values()) {
       const profile = resolveEffectiveProfile(this.state.synth, voice.role);
       voice.updateProfile(profile, {
         radialTarget: this.state.input.radialTarget,
         radialAmount: this.state.input.radialAmount,
+        expressionPads: this.state.input.expressionPads,
+        armPitchSpanCents,
         tuning: this.state.tuning,
         now,
       });
+    }
+  }
+
+  setExpressionPads(expressionPads = []) {
+    const pads = Array.isArray(expressionPads) ? expressionPads.map((p) => ({ ...p })) : [];
+    this.state.input.expressionPads = pads;
+    if (!this.ctx) {
+      return;
+    }
+    const now = this.ctx.currentTime;
+    for (const voice of this.activeVoices.values()) {
+      voice.updateExpressionPads(pads, now);
     }
   }
 
@@ -307,6 +326,7 @@ export class SynthEngine {
     const sampleEntry = profile.sourceType === 'sample'
       ? this.sampleBank.getEntry(profile.sampleId)
       : null;
+    const armPitchSpanCents = 1200 / clampNumber(this.state.tuning.turnsPerOctave, 0.25, 4, 1);
     const voice = new SynthVoice({
       ctx: this.ctx,
       destination: this.voiceBusGain,
@@ -316,6 +336,8 @@ export class SynthEngine {
       radialNorm,
       radialTarget: this.state.input.radialTarget,
       radialAmount: this.state.input.radialAmount,
+      expressionPads: this.state.input.expressionPads,
+      armPitchSpanCents,
       profile,
       tuning: this.state.tuning,
       sampleEntry,

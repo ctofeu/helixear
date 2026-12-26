@@ -105,6 +105,7 @@
                 <option value="vibrato">Vibrato-Stärke</option>
                 <option value="vibratoRate">Vibrato-Länge (Tempo)</option>
                 <option value="volume">Lautstärke</option>
+                <option value="pitchArm">Pitch (zum nächsten Arm)</option>
               </select>
             </label>
 
@@ -173,6 +174,17 @@
             </label>
 
             <button type="button" class="btn btn-compact" id="btn-open-helices" title="Weitere Helixen &amp; Startwinkel konfigurieren">Helixen (1)</button>
+
+            <button
+              type="button"
+              class="btn btn-compact"
+              id="btn-toggle-pads-bar"
+              aria-expanded="false"
+              aria-controls="expression-pads-bar"
+              title="Optionale Expression Pads konfigurieren"
+            >
+              Pads (0)
+            </button>
           </div>
 
           <div class="spiral-toolbar overtone-bar" id="overtone-bar" hidden aria-label="Oberton-Einstellungen">
@@ -199,12 +211,23 @@
             <span class="modal-hint" id="overtone-info">f₀ = 65.4 Hz</span>
           </div>
 
+          <div class="spiral-toolbar expression-pads-bar" id="expression-pads-bar" hidden aria-label="Expression Pads Konfiguration"></div>
+
           <div class="spiral-stage" id="spiral-stage">
-            <canvas
-              id="spiral-canvas"
-              tabindex="0"
-              aria-label="Interaktive Tonhöhen-Spirale: Im Uhrzeigersinn höhere Tonhöhe, radial von innen nach außen Klangmodulation, Doppeltipp für Vollbild"
-            ></canvas>
+            <div class="spiral-canvas-wrap" id="spiral-canvas-wrap">
+              <canvas
+                id="spiral-canvas"
+                tabindex="0"
+                aria-label="Interaktive Tonhöhen-Spirale: Im Uhrzeigersinn höhere Tonhöhe, radial von innen nach außen Klangmodulation, Doppeltipp für Vollbild"
+              ></canvas>
+            </div>
+            <div
+              class="expression-pads-dock"
+              id="expression-pads-dock"
+              data-orientation="vertical"
+              hidden
+              aria-label="Expression Pads"
+            ></div>
             <button
               type="button"
               class="btn btn-compact fullscreen-exit-btn"

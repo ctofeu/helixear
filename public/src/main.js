@@ -28,6 +28,7 @@ import { TuningPanel } from './ui/tuning-panel.js';
 import { DataModal } from './ui/data-modal.js';
 import { ShareModal } from './ui/share-modal.js';
 import { HelixFullscreenController } from './ui/fullscreen-controller.js';
+import { ExpressionPadsDock } from './ui/expression-pads.js';
 import { TrainingSession } from './training/session.js';
 import { applyTrainingPreset } from './training/presets.js';
 import { buildWeaknessTrainingPatch } from './training/analytics.js';
@@ -216,6 +217,9 @@ function initApp() {
   const turnsLabel = document.getElementById('turns-label');
   const ctrlStartAngleQuick = document.getElementById('ctrl-start-angle-quick');
   const btnOpenHelices = document.getElementById('btn-open-helices');
+  const btnTogglePadsBar = document.getElementById('btn-toggle-pads-bar');
+  const expressionPadsBarEl = document.getElementById('expression-pads-bar');
+  const expressionPadsDockEl = document.getElementById('expression-pads-dock');
 
   const overtoneBar = document.getElementById('overtone-bar');
   const ctrlOvertoneRoot = document.getElementById('ctrl-overtone-root');
@@ -259,6 +263,7 @@ function initApp() {
   let tuningPanel = null;
   let dataModal = null;
   let shareModal = null;
+  let expressionPadsDock = null;
 
   function schedulePersist(immediate = false) {
     if (windowRole.isPopout) {
@@ -643,6 +648,12 @@ function initApp() {
       const count = 1 + (Array.isArray(state.tuning.extraHelices) ? state.tuning.extraHelices.length : 0);
       btnOpenHelices.textContent = `Helixen (${count})`;
     }
+    if (btnTogglePadsBar) {
+      const padCount = Array.isArray(state.input.expressionPads) ? state.input.expressionPads.length : 0;
+      btnTogglePadsBar.textContent = `Pads (${padCount})`;
+      btnTogglePadsBar.classList.toggle('is-active', padCount > 0 || Boolean(expressionPadsDock?.isConfigBarOpen));
+      btnTogglePadsBar.setAttribute('aria-expanded', expressionPadsDock?.isConfigBarOpen ? 'true' : 'false');
+    }
 
     if (overtoneBar) {
       overtoneBar.hidden = !isOvertone;
@@ -864,6 +875,7 @@ function initApp() {
     trainingPanel?.syncHelixOptions(state, getActiveDivision(state), getActiveOvertoneNodes(state));
     trainingPanel?.renderAnalytics(state.results);
     tuningPanel?.syncFromState(state);
+    expressionPadsDock?.syncFromState(state);
     syncScopeVisibility();
     syncScopeOptions();
     renderHeaderPills(state, syncChannel.transport, windowRole);
@@ -885,6 +897,7 @@ function initApp() {
     dspPanel?.syncFromState(state);
     trainingPanel?.syncFromState(state);
     tuningPanel?.syncFromState(state);
+    expressionPadsDock?.syncFromState(state);
     syncSessionHelixContext();
     session.updateConfig(state.training);
     session.hydrateHistory(state.results);
@@ -1412,6 +1425,31 @@ function initApp() {
     })
     : null;
 
+  expressionPadsDock = (expressionPadsDockEl || expressionPadsBarEl)
+    ? new ExpressionPadsDock({
+      dockEl: expressionPadsDockEl,
+      configBarEl: expressionPadsBarEl,
+      state,
+      onPadValueChange: (pad, pads) => {
+        if (pad.target === 'rotation') {
+          spiral?.setLiveRotation(pads);
+          pointerCtrl?.refreshActivePointers();
+        } else {
+          engine.setExpressionPads(pads);
+        }
+        schedulePersist(false);
+        scheduleTelemetryLoop();
+      },
+      onPadsStructureChange: (pads) => {
+        engine.setExpressionPads(pads);
+        spiral?.setLiveRotation(pads);
+        pointerCtrl?.refreshActivePointers();
+        requestAnimationFrame(() => spiral?.forceResize());
+        syncAll({ broadcast: true, persist: true });
+      },
+    })
+    : null;
+
   const keyboardCtrl = new KeyboardController({
     baseOctave: 4,
     minOctave: 1,
@@ -1629,6 +1667,12 @@ function initApp() {
   });
   btnOpenHelices?.addEventListener('click', () => {
     layoutManager.setSideTab('tuning', { emit: true, revealSide: true });
+  });
+  btnTogglePadsBar?.addEventListener('click', () => {
+    const open = expressionPadsDock?.toggleConfigBar() ?? false;
+    btnTogglePadsBar.setAttribute('aria-expanded', open ? 'true' : 'false');
+    const padCount = Array.isArray(state.input.expressionPads) ? state.input.expressionPads.length : 0;
+    btnTogglePadsBar.classList.toggle('is-active', open || padCount > 0);
   });
 
   // Oberton-Steuerung (unbeschränkt Von–Bis + asymmetrischer Bend-Ratio)

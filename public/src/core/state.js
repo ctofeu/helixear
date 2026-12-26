@@ -12,7 +12,8 @@ const RETRY_BEHAVIORS = new Set(['reveal', 'repeat', 'adaptive']);
 const INTERVAL_DIRECTIONS = new Set(['both', 'up', 'down']);
 const INTERVAL_PLAYBACKS = new Set(['sequential', 'simultaneous']);
 const CHORD_PLAYBACKS = new Set(['simultaneous', 'arpeggio']);
-const RADIAL_TARGETS = new Set(['filterCutoff', 'harmonics', 'vibrato', 'vibratoRate', 'volume']);
+const RADIAL_TARGETS = new Set(['filterCutoff', 'harmonics', 'vibrato', 'vibratoRate', 'volume', 'pitchArm']);
+export const EXPRESSION_PAD_TARGETS = new Set(['rotation', 'filterCutoff', 'harmonics', 'vibrato', 'vibratoRate', 'volume', 'pitchArm']);
 const RANGE_UNITS = new Set(['note', 'hz']);
 const OFFSET_MODES = new Set(['interval', 'cents']);
 const WAVEFORMS = new Set(['sine', 'triangle', 'sawtooth', 'square']);
@@ -89,6 +90,7 @@ export function createDefaultState() {
       overtoneBendRatioDown: 0.35,
       radialTarget: 'filterCutoff',
       radialAmount: 0.5,
+      expressionPads: [],
       showSpiralTrail: true,
       trailDurationMs: 1800,
       showCentOffsetOnSpiral: true,
@@ -280,6 +282,19 @@ export function migrateState(raw) {
     : (tuning.overtoneCount !== undefined ? overtoneMinPartial + Number(tuning.overtoneCount) - 1 : defaults.tuning.overtoneMaxPartial);
   const overtoneMaxPartial = Math.round(clamp(rawOvertoneMax, overtoneMinPartial + 1, 2048, Math.max(overtoneMinPartial + 1, defaults.tuning.overtoneMaxPartial)));
 
+  const expressionPads = Array.isArray(input.expressionPads)
+    ? input.expressionPads.slice(0, 4).map((item, idx) => {
+      const src = item && typeof item === 'object' ? item : {};
+      return {
+        id: typeof src.id === 'string' && src.id.trim() ? src.id.trim() : `pad-${idx + 1}`,
+        target: pickEnum(src.target, EXPRESSION_PAD_TARGETS, idx === 0 ? 'rotation' : 'filterCutoff'),
+        value: clamp(src.value, 0, 1, 0.5),
+        amount: clamp(src.amount, 0, 1, 0.5),
+        springReturn: Boolean(src.springReturn),
+      };
+    })
+    : [];
+
   return {
     layout: {
       mode: pickEnum(layout.mode, LAYOUT_MODES, defaults.layout.mode),
@@ -311,6 +326,7 @@ export function migrateState(raw) {
       overtoneBendRatioDown: clamp(input.overtoneBendRatioDown, 0, 0.95, defaults.input.overtoneBendRatioDown),
       radialTarget: pickEnum(input.radialTarget, RADIAL_TARGETS, defaults.input.radialTarget),
       radialAmount: clamp(input.radialAmount, 0, 1, defaults.input.radialAmount),
+      expressionPads,
       showSpiralTrail: typeof input.showSpiralTrail === 'boolean' ? input.showSpiralTrail : defaults.input.showSpiralTrail,
       trailDurationMs: Math.round(clamp(input.trailDurationMs, 0, 10000, defaults.input.trailDurationMs)),
       showCentOffsetOnSpiral: typeof input.showCentOffsetOnSpiral === 'boolean'

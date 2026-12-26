@@ -1,6 +1,7 @@
 import { centsToFrequency } from '../core/tuning.js';
 import {
   MIN_SAFE_GAIN,
+  applyExpressionModulations,
   clampFrequency,
   clampNumber,
   computeGlidePitch,
@@ -40,6 +41,8 @@ export class SynthVoice {
     radialNorm = 0.5,
     radialTarget = 'filterCutoff',
     radialAmount = 0.5,
+    expressionPads = [],
+    armPitchSpanCents = 1200,
     profile,
     tuning,
     sampleEntry = null,
@@ -53,6 +56,8 @@ export class SynthVoice {
     this.tuning = { ...tuning };
     this.radialTarget = radialTarget;
     this.radialAmount = clampNumber(radialAmount, 0, 1, 0.5);
+    this.expressionPads = Array.isArray(expressionPads) ? expressionPads.map((p) => ({ ...p })) : [];
+    this.armPitchSpanCents = clampNumber(armPitchSpanCents, 100, 4800, 1200);
     this.profile = cloneProfile(profile);
     this.onEnded = onEnded;
 
@@ -60,7 +65,19 @@ export class SynthVoice {
     this.disposed = false;
     this._endTimer = null;
 
-    const initialMod = computeRadialModulation(radialNorm, this.radialTarget, this.profile, this.radialAmount);
+    const baseMod = computeRadialModulation(
+      radialNorm,
+      this.radialTarget,
+      this.profile,
+      this.radialAmount,
+      { armPitchSpanCents: this.armPitchSpanCents },
+    );
+    const initialMod = applyExpressionModulations(
+      baseMod,
+      this.expressionPads,
+      this.profile,
+      { armPitchSpanCents: this.armPitchSpanCents },
+    );
     this.radialNorm = initialMod.radialNorm;
     this.radialPitchOffsetCents = initialMod.pitchOffsetCents;
     this.effectiveVibratoRateHz = initialMod.vibratoRateHz;
@@ -199,7 +216,7 @@ export class SynthVoice {
 
   _applyFrequencyRamp(targetAbsCents, glideSec, now) {
     const mainTargetHz = this._computeMainFreq(targetAbsCents);
-    const currentCents = this.glideStartCents + this.radialPitchOffsetCents;
+    const currentCents = this.glideStartCents;
     const currentMainHz = this._computeMainFreq(currentCents);
 
     if (this.useSample && this.sampleSource) {
@@ -251,11 +268,7 @@ export class SynthVoice {
     this._applyFrequencyRamp(newCents, clampedGlide, now);
   }
 
-  updateRadial(radialNorm, now = this.ctx.currentTime) {
-    if (this.disposed) {
-      return;
-    }
-    const mod = computeRadialModulation(radialNorm, this.radialTarget, this.profile, this.radialAmount);
+  _applyMod(mod, now) {
     this.radialNorm = mod.radialNorm;
     this.radialPitchOffsetCents = mod.pitchOffsetCents;
     this.effectiveVibratoRateHz = mod.vibratoRateHz;
@@ -282,11 +295,45 @@ export class SynthVoice {
     this.exprGain.gain.setTargetAtTime(this.effectiveVolumeGain, now, PARAM_TIME_CONSTANT_SEC);
   }
 
+  _recomputeAndApplyMod(radialNorm, now) {
+    const baseMod = computeRadialModulation(
+      radialNorm,
+      this.radialTarget,
+      this.profile,
+      this.radialAmount,
+      { armPitchSpanCents: this.armPitchSpanCents },
+    );
+    const mod = applyExpressionModulations(
+      baseMod,
+      this.expressionPads,
+      this.profile,
+      { armPitchSpanCents: this.armPitchSpanCents },
+    );
+    this._applyMod(mod, now);
+  }
+
+  updateRadial(radialNorm, now = this.ctx.currentTime) {
+    if (this.disposed) {
+      return;
+    }
+    this._recomputeAndApplyMod(radialNorm, now);
+  }
+
+  updateExpressionPads(expressionPads = [], now = this.ctx.currentTime) {
+    if (this.disposed) {
+      return;
+    }
+    this.expressionPads = Array.isArray(expressionPads) ? expressionPads.map((p) => ({ ...p })) : [];
+    this._recomputeAndApplyMod(this.radialNorm, now);
+  }
+
   updateProfile(
     newProfile,
     {
       radialTarget = this.radialTarget,
       radialAmount = this.radialAmount,
+      expressionPads = this.expressionPads,
+      armPitchSpanCents = this.armPitchSpanCents,
       tuning = this.tuning,
       now = this.ctx.currentTime,
     } = {},
@@ -297,6 +344,8 @@ export class SynthVoice {
     this.profile = cloneProfile(newProfile);
     this.radialTarget = radialTarget;
     this.radialAmount = clampNumber(radialAmount, 0, 1, 0.5);
+    this.expressionPads = Array.isArray(expressionPads) ? expressionPads.map((p) => ({ ...p })) : [];
+    this.armPitchSpanCents = clampNumber(armPitchSpanCents, 100, 4800, 1200);
     this.tuning = { ...tuning };
 
     if (!this.useSample) {
@@ -306,7 +355,7 @@ export class SynthVoice {
     this.filter.type = this.profile.filter.type;
     this.filter.Q.setTargetAtTime(clampNumber(this.profile.filter.q, 0.1, 30, 1.2), now, PARAM_TIME_CONSTANT_SEC);
 
-    this.updateRadial(this.radialNorm, now);
+    this._recomputeAndApplyMod(this.radialNorm, now);
     this.updatePitch(this.targetCents, { glideSec: 0, now });
   }
 

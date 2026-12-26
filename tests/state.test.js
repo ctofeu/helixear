@@ -39,6 +39,7 @@ test('createDefaultState liefert gültige V1-Defaults gemäß SPECS.md', () => {
   assert.equal(state.synth.separateTrainingProfiles, false);
   assert.equal(state.input.showPitchScope, true);
   assert.equal(state.input.showOscilloscope, true);
+  assert.deepEqual(state.input.expressionPads, []);
   assert.equal(state.synth.audio.autoGainPolyphony, true);
   assert.equal(state.synth.audio.limiterEnabled, true);
 });
@@ -111,8 +112,37 @@ test('migrateState klemmt Grenzwerte und bereinigt ungültige Enums', () => {
 
   assert.equal(migrateState({ input: { radialTarget: 'vibratoRate' } }).input.radialTarget, 'vibratoRate');
   assert.equal(migrateState({ input: { radialTarget: 'volume' } }).input.radialTarget, 'volume');
+  assert.equal(migrateState({ input: { radialTarget: 'pitchArm' } }).input.radialTarget, 'pitchArm');
   assert.equal(migrateState({ input: { showPitchScope: false } }).input.showPitchScope, false);
   assert.equal(migrateState({ input: { showOscilloscope: false } }).input.showOscilloscope, false);
+
+  const padsMigrated = migrateState({
+    input: {
+      expressionPads: [
+        { id: 'p1', target: 'rotation', value: 1.5, amount: -1, springReturn: true },
+        { id: 'p2', target: 'invalid', value: 'bad', amount: 0.8 },
+        { id: 'p3', target: 'volume', value: 0.2, amount: 0.6 },
+        { id: 'p4', target: 'pitchArm', value: 0.7, amount: 2 },
+        { id: 'p5', target: 'vibrato', value: 0.9, amount: 0.4 },
+      ],
+    },
+  });
+  assert.equal(padsMigrated.input.expressionPads.length, 4);
+  assert.deepEqual(padsMigrated.input.expressionPads[0], {
+    id: 'p1',
+    target: 'rotation',
+    value: 1,
+    amount: 0,
+    springReturn: true,
+  });
+  assert.deepEqual(padsMigrated.input.expressionPads[1], {
+    id: 'p2',
+    target: 'filterCutoff',
+    value: 0.5,
+    amount: 0.8,
+    springReturn: false,
+  });
+  assert.equal(padsMigrated.input.expressionPads[3].amount, 1);
 
   const helixMigrated = migrateState({
     tuning: {

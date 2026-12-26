@@ -1,3 +1,4 @@
+import { computeRotationPadOffset } from '../audio/dsp-math.js';
 import {
   OVERTONE_DIVISION_ID,
   computeOvertoneBendBounds,
@@ -69,15 +70,30 @@ export class SpiralCanvas {
   }
 
   _buildLayouts(width, height) {
+    const turnsPerOctave = this.state?.tuning?.turnsPerOctave ?? 1;
+    const { rotationDeg } = computeRotationPadOffset(
+      this._liveExpressionPads ?? this.state?.input?.expressionPads,
+      { turnsPerOctave },
+    );
     return computeMultiSpiralLayouts({
       width,
       height,
       minCents: this.state?.tuning?.minCents ?? this.minCents,
       maxCents: this.state?.tuning?.maxCents ?? this.maxCents,
-      turnsPerOctave: this.state?.tuning?.turnsPerOctave ?? 1,
-      startAngleDeg: this.state?.tuning?.startAngleDeg ?? 0,
+      turnsPerOctave,
+      startAngleDeg: (this.state?.tuning?.startAngleDeg ?? 0) + rotationDeg,
       extraHelices: this.state?.tuning?.extraHelices ?? [],
     });
+  }
+
+  setLiveRotation(expressionPads) {
+    this._liveExpressionPads = Array.isArray(expressionPads) ? expressionPads : [];
+    if (this.state?.input) {
+      this.state.input.expressionPads = this._liveExpressionPads;
+    }
+    this.helixLayouts = this._buildLayouts(this.layout.width, this.layout.height);
+    this.layout = this.helixLayouts[0];
+    this.render();
   }
 
   _handleResize() {
@@ -118,6 +134,7 @@ export class SpiralCanvas {
 
   setState(state, division) {
     this.state = state;
+    this._liveExpressionPads = null;
     this.division = division;
     this.minCents = state?.tuning?.minCents ?? this.minCents;
     this.maxCents = state?.tuning?.maxCents ?? this.maxCents;

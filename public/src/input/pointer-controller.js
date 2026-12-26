@@ -178,6 +178,8 @@ export class PointerController {
       initialSnapped: snapResult.snapped,
       initialNearest: snapResult.nearest,
       overtoneAnchorIndex,
+      lastX: x,
+      lastY: y,
     });
 
     if (this.onDoubleTap) {
@@ -219,20 +221,39 @@ export class PointerController {
     if (this.onDoubleTap) {
       this.doubleTap.onPointerMove({ pointerId: event.pointerId, x, y });
     }
+    entry.lastX = x;
+    entry.lastY = y;
 
+    this._evaluatePointerAt(event.pointerId, entry, x, y, { isRotationRefresh: false });
+  }
+
+  refreshActivePointers() {
+    for (const [pointerId, entry] of Array.from(this.activePointers.entries())) {
+      if (!Number.isFinite(entry.lastX) || !Number.isFinite(entry.lastY)) {
+        continue;
+      }
+      this._evaluatePointerAt(pointerId, entry, entry.lastX, entry.lastY, { isRotationRefresh: true });
+    }
+  }
+
+  _evaluatePointerAt(pointerId, entry, x, y, { isRotationRefresh = false } = {}) {
+    const layouts = this._getLayouts();
+    const baseLayout = layouts[0];
     let layout = layouts[entry.helixIndex ?? 0] ?? baseLayout;
     const hit = pointToSpiralHit(x, y, layout);
-    let draggedRawCents = resolvePointerSpiralCents({
-      x,
-      y,
-      hit,
-      prevRawAngle: entry.prevRawAngle,
-      prevRawCents: entry.prevRawCents,
-      layout,
-    });
+    let draggedRawCents = isRotationRefresh
+      ? hit.rawCents
+      : resolvePointerSpiralCents({
+        x,
+        y,
+        hit,
+        prevRawAngle: entry.prevRawAngle,
+        prevRawCents: entry.prevRawCents,
+        layout,
+      });
 
-    // Optionaler Helix-Wechsel bei Mehrfach-Helixen mit Hysterese
-    if (layouts.length > 1) {
+    // Optionaler Helix-Wechsel bei Mehrfach-Helixen mit Hysterese (nur beim Ziehen)
+    if (!isRotationRefresh && layouts.length > 1) {
       const bestHit = pointToMultiSpiralHit(x, y, layouts);
       const currPt = centsToSpiralPoint(draggedRawCents, layout);
       const distToCurr = Math.hypot(x - currPt.x, y - currPt.y);
@@ -370,18 +391,18 @@ export class PointerController {
     if (snapResult.snappedToNewAnchor) {
       this.onVoiceEnd?.({
         voiceId: entry.voiceId,
-        pointerId: event.pointerId,
+        pointerId,
         helixIndex: entry.helixIndex,
         source: 'pointer',
       });
       entry.voiceSeq += 1;
-      entry.voiceId = `ptr-${event.pointerId}-${entry.voiceSeq}`;
+      entry.voiceId = `ptr-${pointerId}-${entry.voiceSeq}`;
       entry.anchorCents = snapResult.anchorCents;
       entry.initialNearest = snapResult.nearest;
 
       this.onVoiceStart?.({
         voiceId: entry.voiceId,
-        pointerId: event.pointerId,
+        pointerId,
         helixIndex: entry.helixIndex,
         rawCents: draggedRawCents,
         outputCents: snapResult.outputCents,
@@ -396,7 +417,7 @@ export class PointerController {
     } else {
       this.onVoiceMove?.({
         voiceId: entry.voiceId,
-        pointerId: event.pointerId,
+        pointerId,
         helixIndex: entry.helixIndex,
         rawCents: draggedRawCents,
         outputCents: snapResult.outputCents,
@@ -420,7 +441,7 @@ export class PointerController {
         })();
       const dualPayload = {
         voiceId: entry.dualVoiceId,
-        pointerId: event.pointerId,
+        pointerId,
         helixIndex: entry.helixIndex,
         rawCents: draggedRawCents,
         outputCents: dualCents,
@@ -442,7 +463,7 @@ export class PointerController {
     } else if (entry.dualCents !== null) {
       this.onVoiceEnd?.({
         voiceId: entry.dualVoiceId,
-        pointerId: event.pointerId,
+        pointerId,
         helixIndex: entry.helixIndex,
         isDual: true,
         source: 'pointer',
